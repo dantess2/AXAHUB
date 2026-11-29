@@ -3,17 +3,17 @@ return {
         ManifestVersion = 2,
         ApiVersion = 8,
         Id = "chaos-jenga",
-        Name = {en = "Chaos Jenga", ru = "Ð¥Ð°Ð¾Ñ Ð”Ð¶ÐµÐ½Ð³Ð°"},
+        Name = {en = "Chaos Jenga", ru = "Хаос Дженга"},
         Description = {
             en = "Teleports, Fly, Chaos and AutoWin",
-            ru = "Ð¢ÐµÐ»ÐµÐ¿Ð¾Ñ€Ñ‚Ñ‹, ÐŸÐ¾Ð»Ñ‘Ñ‚, Ð¥Ð°Ð¾Ñ Ð¸ ÐÐ²Ñ‚Ð¾Ð¿Ð¾Ð±ÐµÐ´Ð°"
+            ru = "Телепорты, Полёт, Хаос и Автопобеда"
         },
         Tab = {
             Id = "chaos-jenga",
-            Title = {en = "Chaos Jenga", ru = "Ð¥Ð°Ð¾Ñ Ð”Ð¶ÐµÐ½Ð³Ð°"},
+            Title = {en = "Chaos Jenga", ru = "Хаос Дженга"},
             Description = {
                 en = "Teleports, Fly, Chaos and AutoWin",
-                ru = "Ð¢ÐµÐ»ÐµÐ¿Ð¾Ñ€Ñ‚Ñ‹, ÐŸÐ¾Ð»Ñ‘Ñ‚, Ð¥Ð°Ð¾Ñ Ð¸ ÐÐ²Ñ‚Ð¾Ð¿Ð¾Ð±ÐµÐ´Ð°"
+                ru = "Телепорты, Полёт, Хаос и Автопобеда"
             },
             Glyph = "J"
         },
@@ -22,14 +22,14 @@ return {
                 Type = "Section",
                 Id = "teleports_section",
                 Order = 1,
-                Text = {en = "QUICK TELEPORTS", ru = "Ð‘Ð«Ð¡Ð¢Ð Ð«Ð• Ð¢Ð•Ð›Ð•ÐŸÐžÐ Ð¢Ð«"}
+                Text = {en = "QUICK TELEPORTS", ru = "БЫСТРЫЕ ТЕЛЕПОРТЫ"}
             },
             {
                 Type = "Button",
                 Id = "teleport_victory",
                 Order = 2,
                 RowIndex = 1,
-                Text = {en = "VICTORY", ru = "ÐŸÐžÐ‘Ð•Ð”Ð"},
+                Text = {en = "VICTORY", ru = "ПОБЕДА"},
                 Action = "teleport",
                 Args = {Destination = "Victory"},
                 Row = {Id = "teleports", Count = 3, Height = 44, Gap = 6, Order = 2},
@@ -45,7 +45,7 @@ return {
                 Id = "teleport_parkour",
                 Order = 2,
                 RowIndex = 2,
-                Text = {en = "PARKOUR", ru = "ÐŸÐÐ ÐšÐ£Ð "},
+                Text = {en = "PARKOUR", ru = "ПАРКУР"},
                 Action = "teleport",
                 Args = {Destination = "Parkour"},
                 Row = {Id = "teleports", Count = 3, Height = 44, Gap = 6, Order = 2},
@@ -61,7 +61,7 @@ return {
                 Id = "teleport_attacker",
                 Order = 2,
                 RowIndex = 3,
-                Text = {en = "ATTACKER", ru = "ÐÐ¢ÐÐšÐ£Ð®Ð©Ð˜Ð™"},
+                Text = {en = "ATTACKER", ru = "АТАКУЮЩИЙ"},
                 Action = "teleport",
                 Args = {Destination = "Attacker"},
                 Row = {Id = "teleports", Count = 3, Height = 44, Gap = 6, Order = 2},
@@ -76,7 +76,7 @@ return {
                 Type = "Section",
                 Id = "movement_section",
                 Order = 3,
-                Text = {en = "FLY / CHAOS", ru = "ÐŸÐžÐ›ÐÐ¢ / Ð¥ÐÐžÐ¡"}
+                Text = {en = "FLY / CHAOS", ru = "ПОЛЁТ / ХАОС"}
             },
             {
                 Type = "Button",
@@ -85,7 +85,7 @@ return {
                 RowIndex = 1,
                 Toggle = true,
                 Default = false,
-                Text = {en = "FLY", ru = "ÐŸÐžÐ›ÐÐ¢"},
+                Text = {en = "FLY", ru = "ПОЛЁТ"},
                 Action = "fly.toggle",
                 Row = {Id = "movement", Count = 2, Height = 44, Gap = 6, Order = 4},
                 Style = {
@@ -101,7 +101,7 @@ return {
                 RowIndex = 2,
                 Toggle = true,
                 Default = false,
-                Text = {en = "CHAOS", ru = "Ð¥ÐÐžÐ¡"},
+                Text = {en = "CHAOS", ru = "ХАОС"},
                 Action = "chaos.toggle",
                 Row = {Id = "movement", Count = 2, Height = 44, Gap = 6, Order = 4},
                 Style = {
@@ -114,7 +114,7 @@ return {
                 Type = "Section",
                 Id = "autowin_section",
                 Order = 5,
-                Text = {en = "AUTOWIN", ru = "ÐÐ’Ð¢ÐžÐŸÐžÐ‘Ð•Ð”Ð"}
+                Text = {en = "AUTOWIN", ru = "АВТОПОБЕДА"}
             },
             {
                 Type = "Button",
@@ -123,7 +123,7 @@ return {
                 RowIndex = 1,
                 Toggle = true,
                 Default = false,
-                Text = {en = "AUTOWIN", ru = "ÐÐ’Ð¢ÐžÐŸÐžÐ‘Ð•Ð”Ð"},
+                Text = {en = "AUTOWIN", ru = "АВТОПОБЕДА"},
                 Action = "autowin.toggle",
                 Row = {Id = "autowin", Count = 1, Height = 44, Gap = 6, Order = 6},
                 Style = {
@@ -137,14 +137,14 @@ return {
                 Id = "cycles",
                 Order = 7,
                 Dynamic = true,
-                Text = {en = "Cycles completed: 0", ru = "Ð’Ñ‹Ð¿Ð¾Ð»Ð½ÐµÐ½Ð¾ Ñ†Ð¸ÐºÐ»Ð¾Ð²: 0"}
+                Text = {en = "Cycles completed: 0", ru = "Выполнено циклов: 0"}
             },
             {
                 Type = "Label",
                 Id = "status",
                 Order = 8,
                 Dynamic = true,
-                Text = {en = "Status: OFF", ru = "Ð¡Ñ‚Ð°Ñ‚ÑƒÑ: Ð²Ñ‹ÐºÐ»ÑŽÑ‡ÐµÐ½"}
+                Text = {en = "Status: OFF", ru = "Статус: выключен"}
             },
             {
                 Type = "Label",
@@ -152,8 +152,8 @@ return {
                 Order = 9,
                 Dynamic = true,
                 Text = {
-                    en = "Targets: Bus Â· Car Â· Noob Â· Dumpster",
-                    ru = "Ð¦ÐµÐ»Ð¸: Bus Â· Car Â· Noob Â· Dumpster"
+                    en = "Targets: Bus · Car · Noob · Dumpster",
+                    ru = "Цели: Bus · Car · Noob · Dumpster"
                 }
             }
         }
