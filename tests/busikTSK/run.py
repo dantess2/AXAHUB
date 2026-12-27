@@ -1,0 +1,48 @@
+"""Run from any directory with Python 3 and texlua or Lua 5.3+."""
+import json
+import shutil
+import subprocess
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+
+def lua_value(value):
+    if isinstance(value, dict):
+        return "{" + ",".join(
+            "[" + lua_value(k) + "]=" + lua_value(v) for k, v in value.items()
+        ) + "}"
+    if isinstance(value, list):
+        return "{" + ",".join(map(lua_value, value)) + "}"
+    if value is None:
+        return "nil"
+    return json.dumps(value, ensure_ascii=False, allow_nan=False)
+
+
+def run():
+    here = Path(__file__).resolve().parent
+    root = here.parents[1]
+    addon = root / "addons" / "busikTSK"
+    engine = shutil.which("texlua") or shutil.which("lua")
+    if not engine:
+        raise SystemExit("Install texlua or Lua 5.3+")
+    with TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        for name in ["AXAHUB_TCK.lua", "TCK_Models.glb"]:
+            shutil.copyfile(addon / name, tmp / name)
+        model = (tmp / "TCK_Models.glb").read_bytes()
+        length = int.from_bytes(model[12:16], "little")
+        doc = json.loads(model[20:20 + length])
+        (tmp / "glb.lua").write_text("return " + lua_value(doc), encoding="utf-8")
+        relay = root / "server" / "busikTSK" / "GarageRelay.server.lua"
+        shutil.copyfile(relay, tmp / "relay.lua")
+        (tmp / "syntax.lua").write_text('assert(loadfile("relay.lua"))', encoding="utf-8")
+        subprocess.run([engine, "syntax.lua"], cwd=tmp, check=True)
+        for assets, link in [("builtin", "offline"), ("builtin", "http"), ("glb", "ws")]:
+            print(assets, link, flush=True)
+            subprocess.run(
+                [engine, str(here / "simulation.lua"), assets, link], cwd=tmp, check=True
+            )
+
+
+if __name__ == "__main__":
+    run()

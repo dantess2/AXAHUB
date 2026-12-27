@@ -1,0 +1,285 @@
+import { DurableObject } from "cloudflare:workers";
+
+// Ephemeral, per-instance cosmetic state. No chat, assets, code or license keys.
+const TTL = 18000, CAP = 32, LIMIT = 2000;
+const json = (body,status=200) => Response.json(body,{status,headers:{"Cache-Control":"no-store"}});
+const fail = (error,status=400) => json({error},status);
+const uid = s => typeof s==="string" && /^[1-9]\d{0,15}$/.test(s);
+const session = s => typeof s==="string" && /^[a-f0-9-]{32,40}$/i.test(s);
+const room = s => typeof s==="string" && /^\d{1,17}:[a-f0-9-]{25,46}$/i.test(s);
+const int = (n,l=1,h=2147483647) => Number.isSafeInteger(n) && n>=l && n<=h;
+const number = (v,h) => Number.isFinite(v) && Math.abs(v)<=h;
+const tuple = (a,n,limit) => Array.isArray(a) && a.length===n && a.every((v,i)=>number(v,i<3?1e6:limit));
+const pose = a => tuple(a,6,7);
+const hit = a => tuple(a,6,1.001) && Math.abs(Math.hypot(...a.slice(3))-1)<0.02;
+const dist = (a,b) => Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
+
+export function clean(x) {
+  if (!x || !int(x.a,0,2) || !int(x.z,1,4)) return null;
+  const s={a:x.a,z:x.z,u:x.u===true,c:x.c===true,b:x.b===true,l:x.l===true,
+    br:x.br===true,rv:x.rv===true};
+  if (s.c && s.a) return null;
+  for (const k of ["v","p"]) {
+    const r=x[k], active=s.a===(k==="v"?1:2);
+    if (!r) { if(active)return null; continue }
+    if (!int(r.i)||!pose(r.f)||!tuple(r.t,3,7)||r.t.some(n=>Math.abs(n)>7)) return null;
+    const o=s[k]={i:r.i,f:r.f,t:r.t};
+    if (r.g===true && k==="p" && !active) o.g=true;
+    if (r.h) {
+      if (active || o.g || !hit(r.h) || dist(r.h,r.f)>18) return null;
+      o.h=r.h;
+    }
+  }
+  if (x.d) {
+    const d=x.d;
+    if (!int(d.i)||!int(d.k,3,4)||!pose(d.f)||!int(d.m,0,2)) return null;
+    s.d={i:d.i,k:d.k,f:d.f,m:d.m};
+    if(d.m===1){
+      if(s.a||!pose(d.fly)) return null;
+      s.d.fly=d.fly;
+    }
+  }
+  if(x.e){
+    const e=x.e;
+    if(!int(e.i)||!int(e.k,1,3)) return null; // impact, horn, launch
+    s.e={i:e.i,k:e.k};
+    if(e.k===1){
+      if(!hit(e.h))return null;
+      s.e.h=e.h;
+      if(e.to){
+        if(!uid(e.to)||!int(e.id)||!["v","p"].includes(e.slot)) return null;
+        Object.assign(s.e,{to:e.to,id:e.id,slot:e.slot});
+      }
+    }
+  }
+  return s;
+}
+async function read(req,limit) {
+  const reader=req.body?.getReader();
+  if(!reader) return;
+  const bytes=new Uint8Array(limit);
+  let length=0;
+  try {
+    for(;;) {
+      const {value,done}=await reader.read();
+      if(done) break;
+      if(length+value.length>limit){await reader.cancel();return}
+      bytes.set(value,length); length+=value.length;
+    }
+    return JSON.parse(new TextDecoder().decode(bytes.subarray(0,length)));
+  } catch {return}
+}
+function valid(m) {
+  return uid(m?.uid)&&session(m.sid)&&int(m.seq)&&(m.leave===true||clean(m.state)!==null);
+}
+function close(ws,code=1000){try{ws?.close(code,"end")}catch{}}
+function send(ws,data){try{ws.send(data)}catch{close(ws,4004)}}
+
+export class Garage extends DurableObject {
+  constructor(ctx,env) {
+    super(ctx,env);
+    this.host=ctx;this.peers=new Map();
+    for(const ws of ctx.getWebSockets()){
+      const a=ws.deserializeAttachment();
+      if(a?.uid)this.peers.set(a.uid,{...a,ws});
+    }
+  }
+  save(p) {
+    const {ws,...row}=p;
+    if(ws)ws.serializeAttachment(row);
+    this.peers.set(p.uid,p);
+  }
+  sweep(now) {
+    for (const [id,p] of this.peers) if(now-p.at>TTL){
+      this.peers.delete(id);close(p.ws,4001);
+    }
+  }
+  snapshot(now,rows=this.peers.values(),full=true){
+    const peers=[];
+    for (const p of rows) {
+      const state={...p.state};
+      if(now-p.eventAt>1800)delete state.e;
+      peers.push({uid:p.uid,state,age:Math.max(0,now-p.at)});
+    }
+    return {v:4,full,peers};
+  }
+  notify(snap,except) {
+    const body=JSON.stringify(snap);
+    for(const p of this.peers.values())if(p.ws&&p.ws!==except)send(p.ws,body);
+  }
+  update(m,ws,now) {
+    this.sweep(now);
+    const old=this.peers.get(m.uid);
+    if(old && old.sid!==m.sid)return 409;
+    if(old && m.seq<=old.seq)return 202;
+    if(m.leave===true){
+      if(old){this.peers.delete(m.uid);this.notify({v:4,gone:m.uid},ws);if(ws!==old.ws)close(old.ws)}
+      return 200;
+    }
+    if(!old && this.peers.size>=CAP)return 429;
+    if(old && old.ws===ws && now-old.at<(ws?45:145))return 202;
+    if(old?.ws && old.ws!==ws)close(old.ws,4002);
+    const state=clean(m.state);
+    // Keep an accepted hit until the owner actually replaces that vehicle.
+    for(const k of ["v","p"]){
+      const last=old?.state[k], next=state[k];
+      if(last?.h && last.i===next?.i){
+        next.h=last.h;next.f=last.f;delete next.g;
+        if(state.a===(k==="v"?1:2))state.a=0;
+      }
+    }
+    const e=state.e, fresh=e && e.i!==old?.lastEvent;
+    const row={uid:m.uid,sid:m.sid,seq:m.seq,state,at:now,ws,
+      lastEvent:e?.i??old?.lastEvent??0,eventAt:fresh?now:old?.eventAt??0};
+    const changed=[row];
+    if(fresh && e.to && e.to!==m.uid){
+      const target=this.peers.get(e.to), r=target?.state[e.slot];
+      const drone=old?.state.d;
+      // Only accept recent, nearby flights and the exact vehicle generation.
+      if(r && !r.h && r.i===e.id && drone?.m===1 && state.d?.i===drone.i &&
+          state.d.m===2 && now-old.at<1400 &&
+          dist(e.h,r.f)<(e.slot==="v"?15:9) && dist(e.h,drone.fly)<12+.13*(now-old.at)){
+        r.h=e.h;delete r.g;
+        if(target.state.a===(e.slot==="v"?1:2))target.state.a=0;
+        this.save(target);changed.push(target);
+      } else {
+        delete e.to;delete e.id;delete e.slot;
+      }
+    }
+    this.save(row);
+    const join=ws && old?.ws!==ws;
+    if(join)send(ws,JSON.stringify(this.snapshot(now)));
+    this.notify(this.snapshot(now,changed,false),join?ws:null);
+    return 200;
+  }
+  async fetch(req){
+    if(new URL(req.url).pathname==="/health")return json({protocol:4,room:"ready",limit:CAP});
+    if(req.headers.get("Upgrade")?.toLowerCase()==="websocket"){
+      this.sweep(Date.now());
+      if(this.host.getWebSockets().length>=CAP+4)return fail("busy",429);
+      const [client,server]=Object.values(new WebSocketPair());
+      this.host.acceptWebSocket(server);
+      server.serializeAttachment({opened:Date.now()});
+      if(!await this.host.storage.getAlarm())await this.host.storage.setAlarm(Date.now()+TTL);
+      return new Response(null,{status:101,webSocket:client});
+    }
+    const m=await req.json();
+    if(new URL(req.url).pathname==="/batch"){
+      const now=Date.now();
+      for(const row of m)this.update(row,null,now);
+      return json(this.snapshot(now));
+    }
+    const status=this.update(m,null,Date.now());
+    if(status>=400)return fail(status===409?"occupied":"busy",status);
+    return json(this.snapshot(Date.now()));
+  }
+  webSocketMessage(ws,data) {
+    let m;
+    try{if(typeof data==="string"&&data.length<=LIMIT)m=JSON.parse(data)}catch{}
+    const prev=ws.deserializeAttachment();
+    if(!valid(m)||(prev?.uid&&(m.uid!==prev.uid||m.sid!==prev.sid)))return close(ws,4003);
+    const status=this.update(m,ws,Date.now());
+    if(status>=400||m.leave)close(ws,status===409?4009:status===429?4029:1000);
+  }
+  webSocketClose(ws){
+    const uid=ws.deserializeAttachment()?.uid;
+    if(this.peers.get(uid)?.ws===ws){
+      this.peers.delete(uid);this.notify({v:4,gone:uid});
+    }
+    close(ws);
+  }
+  webSocketError(ws){this.webSocketClose(ws)}
+  async alarm(){
+    const now=Date.now();this.sweep(now);
+    for(const ws of this.host.getWebSockets()){
+      const a=ws.deserializeAttachment();
+      if(a?.uid ? this.peers.get(a.uid)?.ws!==ws : now-(a?.opened??0)>TTL)close(ws,4001);
+    }
+    if(this.host.getWebSockets().length)await this.host.storage.setAlarm(now+TTL);
+  }
+}
+
+// Operator smoke test. Opens only short-lived synthetic sessions in a fresh room.
+const checkPage = `<!doctype html><html lang="ru"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AXAHUB · Проверка гаража</title>
+<style>
+*{box-sizing:border-box}body{background:#101820;color:#f1f5f8;font:16px/1.5 system-ui;margin:0;padding:9vh 6vw}
+main{max-width:560px;margin:auto}small{font:600 13px monospace;letter-spacing:2px;color:#67ebc8}
+h1{font-size:clamp(23px,6vw,36px);line-height:1.16}p{color:#bccbd8}
+ol{list-style:none;padding:0;margin:32px 0}li{display:flex;justify-content:space-between;gap:14px;padding:14px 0;border-bottom:1px solid #344450}
+b{color:#67ebc8}button{background:#67ebc8;color:#101820;border:0;border-radius:10px;padding:14px 19px;font:inherit;font-weight:650;cursor:pointer}
+button:disabled{opacity:.55} #status{min-height:3em}</style>
+<main><small>AXAHUB / GARAGE 04</small><h1>Проверка синхронизации</h1>
+<p>Два тестовых игрока подключатся в отдельную комнату Cloudflare. Проверка не затрагивает игровые серверы Roblox.</p>
+<ol><li>Первое подключение<b>—</b></li><li>Бусик у второго игрока<b>—</b></li>
+<li>Общий урон от FPV<b>—</b></li><li>Обломки при позднем входе по HTTP<b>—</b></li><li>Выход из комнаты<b>—</b></li></ol>
+<button>Запустить проверку</button><p id="status" role="status"></p></main>
+<script>
+const button=document.querySelector("button"), marks=document.querySelectorAll("b"), statusLine=document.getElementById("status");
+button.onclick=async()=>{
+  button.disabled=true;marks.forEach(m=>m.textContent="—");statusLine.textContent="Подключаемся…";
+  const room="0:"+crypto.randomUUID(), sockets=[],ids=[0,1,2,3].map(()=>crypto.randomUUID());
+  const frame=[0,1,3,0,0,0],h=[0,2,3,0,1,0];
+  const msg=(n,seq,state)=>JSON.stringify({uid:String(n),sid:ids[n],room,seq,state,leave:!state});
+  const pause=n=>new Promise(r=>setTimeout(r,n));
+  const ok=i=>marks[i].textContent="Готово";
+  const start=n=>{
+    const ws=new WebSocket("wss://"+location.host+"/v4/live?room="+room);
+    ws.rows={};sockets.push(ws);
+    ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.gone)delete ws.rows[m.gone];for(const row of m.peers||[])ws.rows[row.uid]=row.state};
+    return ws;
+  };
+  const wait=async fn=>{for(let i=0;i<100;i++){if(fn())return;await pause(60)}throw Error("Тайм-аут")};
+  const post=async data=>{const r=await fetch("/v4/state",{method:"POST",headers:{"Content-Type":"application/json"},body:data});if(!r.ok)throw Error("HTTP "+r.status);return r.json()};
+  try{
+    const a=start(1);
+    await wait(()=>a.readyState===1);
+    a.send(msg(1,1,{a:0,z:1,v:{i:11,f:frame,t:[0,0,0]}}));
+    await wait(()=>a.rows[1]);ok(0);
+    const b=start(2);
+    await wait(()=>b.readyState===1);
+    b.send(msg(2,1,{a:0,z:1,d:{k:4,i:12,m:1,f:frame,fly:frame}}));
+    await wait(()=>b.rows[1]?.v?.i===11 && a.rows[2]?.d?.m===1);ok(1);
+    await pause(120);
+    b.send(msg(2,2,{a:0,z:1,d:{k:4,i:12,m:2,f:frame},e:{k:1,i:55,h,to:"1",slot:"v",id:11}}));
+    await wait(()=>a.rows[1]?.v?.h && b.rows[1]?.v?.h);ok(2);
+    const s=await post(msg(3,1,{a:0,z:1}));
+    if(!s.peers.some(r=>r.uid==="1" && r.state.v?.h))throw Error("Нет обломков");
+    ok(3);await post(msg(3,2));b.close();
+    await wait(()=>!a.rows[2] && !a.rows[3]);ok(4);
+    statusLine.textContent="Все 5 проверок прошли. Соединения WebSocket и HTTP работают в этом браузере.";
+  }catch(e){statusLine.textContent="Проверка не завершена. "+e.message}
+  finally{for(const s of sockets)s.close();button.disabled=false}
+};
+</script></html>`;
+
+export default {
+  async fetch(req,env){
+    const u=new URL(req.url);
+    if(req.method==="GET" && u.pathname==="/check")
+      return new Response(checkPage,{headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store"}});
+    if(req.method==="GET" && u.pathname==="/health")
+      return env.ROOMS.getByName("health").fetch("https://room/health");
+    if(req.method==="GET" && u.pathname==="/v4/live" && req.headers.get("Upgrade")?.toLowerCase()==="websocket"){
+      const id=u.searchParams.get("room");
+      if(!room(id))return fail("room");
+      return env.ROOMS.getByName(id).fetch(req);
+    }
+    if(req.method==="POST" && u.pathname==="/v4/batch"){
+      if(!req.headers.get("content-type")?.toLowerCase().startsWith("application/json"))return fail("json",415);
+      const m=await read(req,LIMIT*CAP+128);
+      if(!room(m?.room)||!Array.isArray(m.rows)||!int(m.rows.length,1,CAP))return fail("invalid");
+      const rows=m.rows.filter(r=>valid(r)&&JSON.stringify(r).length<=LIMIT);
+      if(!rows.length)return fail("invalid");
+      return env.ROOMS.getByName(m.room).fetch("https://room/batch",{method:"POST",body:JSON.stringify(rows)});
+    }
+    if(req.method==="POST" && u.pathname==="/v4/state"){
+      if(!req.headers.get("content-type")?.toLowerCase().startsWith("application/json"))return fail("json",415);
+      const m=await read(req,LIMIT);
+      if(!room(m?.room)||!valid(m))return fail("invalid");
+      return env.ROOMS.getByName(m.room).fetch("https://room/state",{method:"POST",body:JSON.stringify(m)});
+    }
+    return fail("not_found",404);
+  }
+};

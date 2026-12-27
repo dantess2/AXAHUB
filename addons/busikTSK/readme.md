@@ -1,90 +1,71 @@
 ## RU
 
-**busikTSK 3.2** · Бусик ТЦК, Потужнолёт и Герань
+**busikTSK 4.0** · Бусик ТЦК, Потужнолёт, Герань и FPV 🇺🇦
 
-Включи аддон, открой «Транспорт» и выбери модель. Нажми на превью, чтобы сменить ракурс.
+Включи аддон и выбери модель в меню «Транспорт». Нажми на превью, чтобы сменить ракурс. **H** открывает меню AXAHUB.
 
-### Звук
+### Общий гараж
 
-В меню «Громкость аддона» выбери от 0 до 100 %. Начальная громкость 75 %. Настройка сохраняется и действует только на busikTSK.
+Игроки с версией 4.0 на одном сервере Roblox видят технику друг друга, установку и стартовую площадку, полёты, фары, форму, парашюты, попадания и обломки. Можно попасть в свой или чужой транспорт аддона. Взрыв не отнимает здоровье у персонажей и не разрушает объекты самой игры.
 
-- **Бусик** — дверь, стартер, холостой ход, разгон, торможение и сигнал заднего хода. Клаксон — **G** или кнопка «Сигнал». **H** открывает и закрывает AXAHUB.
-- **Потужнолёт** — обороты винта и шум воздуха меняются при разгоне и наборе высоты. При касании земли слышен удар полозьев.
-- **Герань** — щелчок установки, запуск, мотор, ветер и радиопомехи. При столкновении двигатель глохнет, затем слышны взрыв и звон обломков.
+- **Общий гараж · N в сети** показывает число участников, включая тебя. WS означает соединение WebSocket, HTTP — обмен снимками состояния. При входе загружается текущая сцена. После обрыва связи аддон пытается подключиться снова.
+- **Локально** означает, что другие игроки пока не видят твоих действий. Для связи нужен доступный в AXAHUB WebSocket или HTTP, либо установленный владельцем игры [серверный модуль](../../server/busikTSK/GarageRelay.server.lua). В одиночном режиме без JobId общей комнаты нет.
+- В комнате до 32 участников. В Cloudflare передаются идентификаторы игры, сервера и игрока, временный идентификатор сеанса, положение техники, флаги состояния и события аддона. Камера, чат, инвентарь и ключ AXAHUB остаются вне обмена. При отключении участника его модели убираются, при потере связи — после тайм-аута около 18 секунд.
+- [Проверка Cloudflare](https://axahub-garage-v4.moseevskihnikita0.workers.dev/check) проверяет связь из браузера в отдельной тестовой комнате. Для проверки внутри AXAHUB смотри статус в гараже.
 
-### Герань
+### Транспорт
 
-На ровной площадке нажми **«Поставить установку»**. Она появится рядом и будет направлена туда, куда смотрит персонаж. Подойди, нажми **F**, затем **«Запуск»** или **R**. Игрок остаётся на месте, камера летит с Геранью.
+| Модель | Управление |
+| --- | --- |
+| Бусик ТЦК | **W / S** вперёд и назад, **A / D** руль, **G** клаксон. Скорость до 48 студов/с при стандартной скорости персонажа. |
+| Потужнолёт | **W / S** тяга и торможение, **A / D** поворот, **Пробел / Ctrl** вверх и вниз. До 91 студ/с в воздухе. |
+| Оба | **E** рядом с техникой — сесть. **E** на земле — выйти. «Вызвать сюда» перемещает исправную машину со стоянки. |
 
-- **W / S** — ускориться или замедлиться. Без нажатия поддерживается крейсерская скорость.
-- **Мышь** — веди Герань по горизонтали и вертикали. Убери руку с мыши, чтобы сохранить курс и наклон. **Q** выравнивает полёт. В гараже сохраняется один из пяти уровней чувствительности.
-- **ПКМ** — удерживай для работы с курсором. При открытии чата или меню курсор освобождается автоматически.
-- **A / D** — поворот. **Пробел / Ctrl** — набор высоты и снижение.
-- **C** — вид с борта или сзади. **V** — переключить помехи на экране, радиошум и тряску. **X** — сразу завершить полёт.
-- На телефоне нажми «Пульт Герани». Стрелки отвечают за поворот и высоту, **+ / −** за скорость.
+**E в воздухе** открывает парашют. Направляй его обычными клавишами движения или джойстиком. При приземлении купол убирается. Самолёт продолжает лететь, теряет высоту и разбивается при столкновении. Для мягкой посадки заранее отпусти Ctrl и погаси скорость.
 
-На экране видны скорость, курс, высота и расстояние до установки. В бортовой камере помехи и радиошум усиливаются вдали от установки, на поворотах и за препятствиями.
+Сильный удар о стену, жёсткая посадка или попадание дрона могут вывести технику из строя. У бусика мнётся кузов, вылетают стёкла, панели и колесо. У самолёта ломается крыло и гнётся винт. Разбитая модель остаётся на месте до команды «Вызвать новый», очистки стоянки или отключения аддона.
 
-При столкновении внешняя камера показывает вспышку, разлёт искр, пыль и дым. Через 2,35 секунды камера возвращается к игроку. Нажми **F** у пустой установки, чтобы удалить или заменить её.
+### Герань и FPV
 
-Чтобы увидеть взрыв бусика, припаркуй его по **E**, отойди и поставь установку. При прямом попадании в свой бусик разлетаются панели, стекло и колесо, загорается моторный отсек. Внешняя камера работает 3,15 секунды. После этого в гараже можно вызвать новый бусик.
+На ровной площадке выбери «Поставить установку», подойди, нажми **F**, затем **R** или кнопку запуска. Персонаж остаётся у пульта. Оба дрона используют одно место под установку.
 
-### Форма ВСУ
+- **FPV** стартует с видом из камеры и зависает без тяги. **Мышь** меняет направление обзора и тяги, **W / S** вперёд и назад, **A / D** вбок, **Пробел / Ctrl** высота. **Q** тормозит и выравнивает камеру.
+- **Герань** держит крейсерскую скорость. **W / S** разгон и замедление, **мышь** курс и наклон, **A / D** поворот, **Пробел / Ctrl** изменение наклона. **Q** выравнивает полёт.
+- **C** переключает бортовую и внешнюю камеру. **V** включает или отключает помехи и радиошум. **ПКМ** освобождает курсор. **X** завершает полёт или показ столкновения.
+- На телефоне доступны стрелки и кнопки **+ / −**. Для обзора в FPV веди пальцем по центру экрана. **Q** выравнивает камеру.
+- На слабом сигнале появляются полосы, потеря цвета, короткие замирания картинки и треск. На качество влияют расстояние, препятствия и поворот. Внешний вид остаётся чистым.
 
-Нажми **«Надеть форму ВСУ»**. Шлем с защитными очками и гарнитурой, жилет с рацией и подсумками, рюкзак и наколенники повторяют движения аватара R6 или R15. Одежда, аксессуары и предметы в руках скрываются только у тебя. Повторное нажатие возвращает прежний вид. Инвентарь не меняется.
+### Форма и звук
 
-### Бусик и Потужнолёт
+«Надеть форму ВСУ» переключает экипировку R6/R15 со шлемом, очками, гарнитурой, жилетом, рацией, рюкзаком и защитой суставов. Повторное нажатие возвращает прежний вид. Громкость от 0 до 100 % и чувствительность мыши сохраняются.
 
-- **Бусик** — **W / S** вперёд и назад, **A / D** поворачивают передние колёса. Кузов меняет направление только при движении. При езде задним ходом поворот идёт в обратную сторону.
-- **E** — выйти или снова сесть рядом с дверью или кабиной. «Вызвать сюда» вернёт транспорт со стоянки.
-- **W / S** — тяга и тормоз самолёта, **A / D** — поворот, **Пробел / Ctrl** — вверх и вниз.
-- **E в воздухе** — посадка с выходом. Повторное нажатие отменяет посадку.
-
-Модели и эффекты видны только тебе. Взрыв не наносит урона. Столкновения зависят от загруженной части карты, звук — от доступности аудио в игре. Для Потужнолёта нужны разрешённые игрой перемещения персонажа. Бусик загружается из проверенного кэша GLB или с GitHub. Без сети есть встроенный вариант.
+Столкновения зависят от загруженной части карты. Скорость и управление персонажем зависят от правил игры. Звуки требуют доступных в игре аудиоресурсов. При отсутствии GLB используется встроенная модель бусика.
 
 ## EN
 
-**busikTSK 3.2** · TCK van, barrel biplane and Geran
+**busikTSK 4.0** · Van, barrel biplane, Geran and FPV quad 🇺🇦
 
-Enable the addon and pick a model under **Vehicle**. Tap the preview to change the angle.
+Choose a vehicle and tap the preview to change the angle. **H** opens AXAHUB.
 
-### Sound
+### Shared garage
 
-Set **Addon volume** from 0 to 100%. The default is 75%. This setting is saved and only affects busikTSK.
+Players running 4.0 on the same Roblox server share vehicles, lights, launch pads, flights, uniforms, parachutes, impacts and wrecks. A drone can hit your own or another participant’s addon vehicle. The effects do not damage characters or game scenery.
 
-- **Van** — doors, ignition, idle, acceleration, braking and reversing. Press **G** or tap **Horn** to honk. **H** toggles the AXAHUB menu.
-- **Biplane** — propeller pitch and wind respond to speed and climb rate. The skids make contact on landing.
-- **Geran** — launcher latch, launch, engine, wind and radio static. On impact the motor cuts out, followed by the blast and falling metal.
+**Shared garage · N online** includes you. WS uses WebSocket and HTTP uses snapshots. Joining loads the current scene. **Local** means sharing is unavailable or reconnecting. The host must expose WebSocket, HTTP or the optional [server relay](../../server/busikTSK/GarageRelay.server.lua). An empty JobId disables networking. [Test Cloudflare in your browser](https://axahub-garage-v4.moseevskihnikita0.workers.dev/check) separately from the in-game connection.
 
-### Geran
+Rooms have up to 32 participants. Cloudflare receives the game, server and player IDs, a temporary session ID, vehicle poses, state flags and addon events. Chat, inventory, camera and license keys are excluded. Departing players are removed on disconnect or after about 18 seconds of inactivity.
 
-Stand on level ground and choose **Deploy launcher**. It appears nearby, facing the same way as your character. Press **F** nearby, then **Launch** or **R**. The character stays put while the camera follows the aircraft.
+### Controls
 
-- **W / S** — accelerate or slow down. Release to cruise.
-- **Mouse** — move to steer and pitch. Stop moving the mouse to hold the heading and pitch. **Q** levels the aircraft. Choose one of five saved sensitivity levels in the garage.
-- Hold **RMB** to use the cursor. Opening chat or the menu releases it automatically.
-- **A / D** — turn. **Space / Ctrl** — climb or descend.
-- **C** — onboard or chase camera. **V** — toggle visual interference, radio noise and shake. **X** — end the flight immediately.
-- On touchscreens tap **Geran console**. Use the arrows to turn and change altitude, and **+ / −** for speed.
+- **Van** — W/S forward and reverse, A/D steering, G horn. Target speed 48 studs/s at default walking speed.
+- **Biplane** — W/S throttle and brake, A/D turn, Space/Ctrl climb and descend. Airspeed up to 91 studs/s. Ease off Ctrl before landing.
+- **E** boards or exits on the ground. **E in flight** deploys a steerable parachute. The plane coasts and crashes independently. Hard impacts and drone hits can wreck vehicles. Wrecks stay until replacement, clearing the garage or unloading.
+- **Drones** — deploy on level ground, press F nearby, then R to launch. The two drones share one pad slot. The player stays at the console. Hold RMB for the cursor. C changes camera, V toggles interference, X exits the flight or replay.
+- **FPV** — mouse to aim, W/S forward and reverse, A/D strafe, Space/Ctrl altitude. Release to hover, Q brakes and levels the camera. On touchscreens swipe the central area to look around, use arrows and +/− to fly.
+- **Geran** — cruise with W/S speed adjustment, mouse to steer, A/D turn, Space/Ctrl pitch, Q level. Signal noise, tracking errors, colour loss and short freezes grow with distance, turns and obstructions.
+- **Wear AFU uniform** toggles the R6/R15 kit. Inventory stays intact. Volume and mouse sensitivity are saved.
 
-The display shows speed, heading, height above ground and distance from the launcher. Turns, distance and obstructions increase radio noise and video interference in the onboard view.
-
-On impact an external camera shows the flash, sparks, dust and smoke. It returns after 2.35 seconds. Press **F** to remove or replace the empty launcher.
-
-To try the van effect, park with **E**, walk away and deploy the launcher. A direct hit on your parked van sends panels, glass and a wheel flying and starts an engine fire. The camera returns after 3.15 seconds. You can then spawn another van.
-
-### AFU uniform
-
-Select **Wear AFU uniform** to switch your R6 or R15 avatar to a local uniform with a helmet, goggles, headset, radio, vest, pouches, backpack and knee pads. Clothing, accessories and held items are hidden only on your screen. Press again to restore your appearance. Your inventory is unchanged.
-
-### Van and barrel plane
-
-- **Van** — **W / S** drive forward and reverse. **A / D** steer the front wheels. The body turns only while moving. Steering reverses when backing up.
-- **E** — exit or board near the doors or cockpit. **Bring here** recalls a parked vehicle.
-- **W / S** — plane throttle and brake. **A / D** — turn. **Space / Ctrl** — climb and descend.
-- **E in flight** — land and exit. Press again to cancel landing.
-
-Models and effects are local. Explosions cause no damage. Collision detection depends on loaded scenery. Sound depends on in-game audio permissions. Biplane flight requires the game to allow character movement. The van uses a verified cached GLB or downloads it from GitHub. An offline model is included.
+Collision detection depends on loaded scenery. Movement and sound depend on experience permissions. The van falls back to built-in geometry if the GLB is unavailable.
 
 ### Roblox Creator Store · SFX
 
