@@ -175,16 +175,18 @@ local function player(id)
  for _,n in ipairs({"Head","UpperTorso","LowerTorso","LeftUpperArm","RightUpperArm","LeftLowerArm","RightLowerArm","LeftHand","RightHand","LeftUpperLeg","RightUpperLeg","LeftLowerLeg","RightLowerLeg","LeftFoot","RightFoot"})do obj("Part",n,char).CFrame=cf(0,3,0) end
  return p,root,hum
 end
-local user,root,hum=player(1)
-local other=player(2)
+local user,root,hum=player(pairId or 1)
+local other=player(pairId==2 and 1 or 2)
 local bag=obj("Backpack","Backpack",user)
 players.LocalPlayer=user
 local api={Colors={Accent=v(),Muted=v()},ui={},cleanup={},Garage={}}
-local peerState
+local peerState,leaves=nil,0
 local own
 local lastImpact,forceHit
 function api.Garage:Exchange(body)
  local m=http:JSONDecode(body)
+ assert(m.sync==true and m.room=="123:"..string.rep("a",36))
+ if m.leave then leaves=leaves+1 end
  own=m.state
  if capture and own then capture:write(json(m),"\n") end
  if own and own.e and own.e.to and peerState then
@@ -212,17 +214,37 @@ function api:Connect(e,f)e:Connect(f)end
 function api:Notify(s,l)print("NOTICE",s,l)if l=="error" or l=="warning" then self.err=s end end
 function api:SetInputInterceptor(f)self.key=function(k)return f({KeyCode=Enum.KeyCode[k]},false)end end
 if arg[1]=="glb" then api.Assets={LoadTCKModel=function()return io.open('TCK_Models.glb','rb'):read('*a'),'disk'end}end
-if arg[2]=="ws" then
- WebSocket={connect=function(url)
-    assert(url:match("wss://axahub%-garage%-v4"))
+-- Simulate the restricted host, including the production garage adapter.
+local exchange=api.Garage.Exchange
+local function open(url)
+    assert(url=="wss://axahub-garage-v4.moseevskihnikita0.workers.dev/v4/sync/live?room=123:"..game.JobId)
     local s={OnMessage=signal(),OnClose=signal()}
-    function s:Send(data)self.OnMessage:fire(api.Garage:Exchange(data))end
+    function s:Send(data)self.OnMessage:fire(exchange(nil,data))end
     function s:Close()self.OnClose:fire()end
     return s
- end}
 end
-if arg[2]=="offline" then api.Garage=nil end
-local addon=dofile("AXAHUB_TCK.lua")
+local function post(url,method,headers,body)
+    assert(url=="https://axahub-garage-v4.moseevskihnikita0.workers.dev/v4/sync/state")
+    assert(method=="POST" and headers["Content-Type"]=="application/json")
+    if pairExchange then
+        local m=http:JSONDecode(body)
+        own=m.state
+        local snap=pairExchange(json(m))
+        for _,row in ipairs(snap.peers) do
+            if row.uid~=m.uid and not row.same then peerState=row.state end
+        end
+        return http:JSONEncode(snap)
+    end
+    return exchange(nil,body)
+end
+api.Garage=nil
+if arg[2]~="offline" then
+    api.Garage=assert(loadfile("bridge.lua","t",_G))()(game,user,post,{},arg[2]=="ws" and open or nil)
+    assert(not api.Garage:Exchange(http:JSONEncode({sync=true,room="other",uid="1",state={},seq=1})))
+end
+local env={game={GetService=function(_,k)return game:GetService(k)end},workspace=workspace,os={clock=os.clock}}
+for key in ("assert error ipairs next pairs pcall xpcall select tonumber tostring type typeof unpack math string table Instance Enum Color3 ColorSequence ColorSequenceKeypoint BrickColor Vector2 Vector3 CFrame UDim UDim2 TweenInfo DateTime RaycastParams OverlapParams Content task warn"):gmatch("%S+") do env[key]=_G[key] end
+local addon=assert(loadfile("AXAHUB_TCK.lua","t",env))()
 addon.Init(api)
 local ui=api.ui
 local function step(n)
@@ -236,8 +258,60 @@ local function launch(n)
  assert(api.key("R"))
  assert(root.Anchored and cam.CameraType==Enum.CameraType.Scriptable)
 end
+local function gear(name)
+    local button=assert(ui.kit_panel:FindFirstChild(name),name)
+    button.Activated:fire()
+end
+local function item(kind,n,kit)
+    n=n or 1
+    for _,r in ipairs((kit or own.kit).items or {}) do
+        if r.k==kind then
+            n=n-1
+            if n==0 then return r end
+        end
+    end
+end
+local click={UserInputType=Enum.UserInputType.MouseButton1}
+local function placeHouse(name)
+    local before=cam.CFrame
+    local x,z=root.Position.X,root.Position.Z
+    cam.CFrame=look(v(x,6,z+8),v(x,0,z-23))
+    gear(name or "house")
+    input.InputBegan:fire(click,false)
+    input.InputEnded:fire(click)
+    cam.CFrame=before
+end
+local function hold(n)
+    input.InputBegan:fire(click,false)
+    step(n)
+    input.InputEnded:fire(click)
+end
+if pairId then
+    other.Character:FindFirstChild("HumanoidRootPart").CFrame=cf(60,3,50)
+    return {
+        step=step,toggle=ui.garage_toggle.cb,gear=gear,house=placeHouse,
+        online=function() return ui.garage_sync.Text:match("2 в сети") end,
+        houseModel=function() return workspace:FindFirstChild("TCK_Blockhouse") end,
+        vanModel=function() return workspace:FindFirstChild("TCK_LocalVan") end,
+        shoot=function(kind,x,y)
+            gear(kind) step(2)
+            cam.CFrame=cf(x,y,8)
+            hold(1)
+        end,
+        state=function() return own end,received=function() return peerState end,
+        van=action,key=api.key,clear=ui.garage_clear.cb,
+        move=function(...) root.CFrame=cf(...) end,
+        peer=function(...) other.Character:FindFirstChild("HumanoidRootPart").CFrame=cf(...) end
+    }
+end
+step(20)
+assert(not own and ui.garage_toggle.Text:match("ВЫКЛ"))
+ui.garage_toggle.cb()
 step(14)
-if arg[2]~="offline" then assert(own and own.z==1,ui.garage_sync.Text) end
+if arg[2]~="offline" then
+ assert(own and own.z==1,ui.garage_sync.Text)
+ assert(ui.garage_sync.Text:match(arg[2]=="ws" and "WS" or "HTTP"),ui.garage_sync.Text)
+end
 if arg[1]=="glb" then assert(ui.tck_download.Text:match("диска"),ui.tck_download.Text) end
 launch(3)
 step(22)
@@ -346,6 +420,15 @@ local pose={0,0,0,0,0,0}
 peerState={a=0,z=1,u=true,c=true,b=false,v={i=13,f=pose,t={0,0,0}},d={k=4,i=42,m=1,f=pose,fly={1,5,0,0,0,0}}}
 step(20)
 assert(workspace:FindFirstChild("TCK_LocalVan") and workspace:FindFirstChild("TCK_Quad") and workspace:FindFirstChild("TCK_LocalUniform") and workspace:FindFirstChild("TCK_Canopy"),ui.garage_sync.Text)
+ui.garage_toggle.cb()
+step(20)
+assert(not own and leaves==1 and not workspace:FindFirstChild("TCK_LocalVan"))
+assert(not workspace:FindFirstChild("TCK_Quad") and not workspace:FindFirstChild("TCK_Canopy"))
+assert(ui.garage_toggle.Text:match("ВЫКЛ"))
+ui.garage_toggle.cb()
+step(20)
+assert(own and workspace:FindFirstChild("TCK_LocalVan") and ui.garage_toggle.Text:match("ВКЛ"))
+print("Opt-in, leave, cleanup and reconnect OK")
 peerState.v.h={0,2,0,0,1,0}
 peerState.d.m=2
 step(22)
@@ -386,34 +469,6 @@ ui.local_uniform.cb()step(20)
 assert(#workspace:FindFirstChild("TCK_LocalUniform"):GetChildren()==6)
 ui.local_uniform.cb()step(10)
 print("replacement + R6 uniform OK")
-local function gear(name)
-    local button=assert(ui.kit_panel:FindFirstChild(name),name)
-    button.Activated:fire()
-end
-local function item(kind,n,kit)
-    n=n or 1
-    for _,r in ipairs((kit or own.kit).items or {}) do
-        if r.k==kind then
-            n=n-1
-            if n==0 then return r end
-        end
-    end
-end
-local click={UserInputType=Enum.UserInputType.MouseButton1}
-local function placeHouse(name)
-    local before=cam.CFrame
-    local x,z=root.Position.X,root.Position.Z
-    cam.CFrame=look(v(x,6,z+8),v(x,0,z-23))
-    gear(name or "house")
-    input.InputBegan:fire(click,false)
-    input.InputEnded:fire(click)
-    cam.CFrame=before
-end
-local function hold(n)
-    input.InputBegan:fire(click,false)
-    step(n)
-    input.InputEnded:fire(click)
-end
 cam.CFrame=cf(0,4,8)
 user.CameraMode=Enum.CameraMode.Classic
 input.MouseBehavior=Enum.MouseBehavior.Default
@@ -903,12 +958,13 @@ if io.open("relay.lua","r") then
     local stamp=100
     local oldClock=os.clock
     os.clock=function()return stamp end
+    game.JobId=string.rep("a",36) game.PlaceId=123
     game.ReplicatedStorage=obj("ReplicatedStorage")
     players.PlayerRemoving=signal()
     http.HttpEnabled=true
     local bridge
     task.wait=function()
-        bridge=game.ReplicatedStorage:FindFirstChild("AXAHUB_Garage4")
+        bridge=game.ReplicatedStorage:FindFirstChild("AXAHUB_Garage71")
         bridge.Parent=nil
     end
     dofile("relay.lua")
@@ -918,13 +974,16 @@ if io.open("relay.lua","r") then
     hum.TakeDamage=damage
     otherHum.TakeDamage=damage
     other.Character:FindFirstChild("HumanoidRootPart").CFrame=cf(0,3,-20)
-    local function send(p,kit,d)
+    local seq=0
+    local function send(p,kit,d,enabled)
         stamp=stamp+.25
-        bridge.OnServerInvoke(p,http:JSONEncode({state={kit=kit,d=d}}))
+        seq=seq+1
+        bridge.OnServerInvoke(p,http:JSONEncode({state={kit=kit,d=d},seq=seq,sid=string.rep("b",32),sync=enabled~=false,leave=kit==nil}))
     end
     local function event(n,z)
         return {life=11,w=1,seq=n,shots={{n=n,k=1,s="user",u="2",j=22,a={0,4,0},z={0,3,z}}}}
     end
+    send(other,{life=22,seq=0,w=0},nil,false)
     send(user,{life=11,seq=0,w=1})
     send(user,event(1,-20))
     assert(hits==0)
@@ -954,6 +1013,9 @@ if io.open("relay.lua","r") then
     assert(hits==1 and hum.Health==100)
     splash(3,7)
     assert(hits==2 and hum.Health==0)
+    send(other,nil)
+    send(user,event(8,-20))
+    assert(hits==2,"damage after opt-out")
     os.clock=oldClock
     print("Server relay gameplay checks OK")
 end

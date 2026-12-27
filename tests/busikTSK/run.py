@@ -35,8 +35,11 @@ def run():
         (tmp / "glb.lua").write_text("return " + lua_value(doc), encoding="utf-8")
         relay = root / "server" / "busikTSK" / "GarageRelay.server.lua"
         shutil.copyfile(relay, tmp / "relay.lua")
+        shutil.copyfile(root / "hub" / "busikTSK" / "GarageBridge.lua", tmp / "bridge.lua")
         (tmp / "syntax.lua").write_text('assert(loadfile("relay.lua"))', encoding="utf-8")
         subprocess.run([engine, "syntax.lua"], cwd=tmp, check=True)
+        if node := shutil.which("node"):
+            subprocess.run([node, str(here / "pair.mjs"), engine], cwd=tmp, check=True)
         for assets, link in [("builtin", "offline"), ("builtin", "http"), ("glb", "ws")]:
             print(assets, link, flush=True)
             command = [engine, str(here / "simulation.lua"), assets, link]

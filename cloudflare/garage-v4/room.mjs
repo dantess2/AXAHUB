@@ -185,7 +185,7 @@ function vehicle(state,k,id){
   return state.fleet?.find(r=>r.k===(k==="v"?1:2)&&r.i===id);
 }
 function valid(m) {
-  return uid(m?.uid)&&session(m.sid)&&int(m.seq)&&(m.leave===true||clean(m.state)!==null);
+  return uid(m?.uid)&&(m.sync===undefined||typeof m.sync==="boolean")&&session(m.sid)&&int(m.seq)&&(m.leave===true||clean(m.state)!==null);
 }
 function close(ws,code=1000){try{ws?.close(code,"end")}catch{}}
 function send(ws,data){try{ws.send(data)}catch{close(ws,4004)}}
@@ -194,6 +194,7 @@ export class Garage extends DurableObject {
   constructor(ctx,env) {
     super(ctx,env);
     this.host=ctx;this.peers=new Map();
+    this.departures=new Map();
     for(const ws of ctx.getWebSockets()){
       const a=ws.deserializeAttachment();
       if(a?.uid)this.peers.set(a.uid,{...a,ws});
@@ -216,14 +217,36 @@ export class Garage extends DurableObject {
       }
       if(JSON.stringify(saved).length>1830)delete state.kit;
       // The next client heartbeat restores optional metadata.
-      try{ws.serializeAttachment(saved)}catch{ws.serializeAttachment({uid:row.uid,sid:row.sid,at:row.at,seq:row.seq,state:{a:0,z:1}})}
+      try{ws.serializeAttachment(saved)}catch{ws.serializeAttachment({uid:row.uid,sid:row.sid,sync:row.sync,room:row.room,at:row.at,seq:row.seq,state:{a:0,z:1}})}
     }
     this.peers.set(p.uid,p);
   }
   sweep(now) {
-    for (const [id,p] of this.peers) if(now-p.at>TTL){
+    for (const [id,p] of this.peers) if(now-p.at>(p.sync?8000:TTL)){
       this.peers.delete(id);close(p.ws,4001);
+      if(p.sync)this.notify({v:4,gone:id});
     }
+    for(const [id,p] of this.departures)if(now-p.at>TTL)this.departures.delete(id);
+  }
+  // HTTP polls still include the complete membership list. A client only
+  // acknowledges revisions it has successfully applied and still holds.
+  poll(m,now) {
+    const snap=this.snapshot(now);
+    if(!m.sync)return snap;
+    for(const row of snap.peers){
+      if(row.uid===m.uid){
+        // The sender already has its own scene. Only echo confirmed damage.
+        const s=row.state;
+        row.state={};
+        for(const k of ["v","p"])if(s[k]?.h)row.state[k]=s[k];
+        const damaged=s.fleet?.filter(r=>r.h);
+        if(damaged?.length)row.state.fleet=damaged;
+      }else if(row.rev && m.known?.[row.uid]===row.rev){
+        delete row.state;
+        row.same=true;
+      }
+    }
+    return snap;
   }
   snapshot(now,rows=this.peers.values(),full=true){
     const peers=[];
@@ -233,7 +256,7 @@ export class Garage extends DurableObject {
       if(state.kit && now-p.at>1200){
         state.kit={...state.kit};delete state.kit.shots;
       }
-      peers.push({uid:p.uid,state,age:Math.max(0,now-p.at)});
+      peers.push({uid:p.uid,state,rev:p.rev,age:Math.max(0,now-p.at)});
     }
     return {v:4,full,peers};
   }
@@ -244,9 +267,15 @@ export class Garage extends DurableObject {
   update(m,ws,now) {
     this.sweep(now);
     const old=this.peers.get(m.uid);
+    const left=this.departures.get(m.uid);
+    if(left && left.sid===m.sid && m.seq<=left.seq)return 202;
     if(old && old.sid!==m.sid)return 409;
     if(old && m.seq<=old.seq)return 202;
     if(m.leave===true){
+      if(m.sync){
+        if(this.departures.size>=CAP*2)this.departures.delete(this.departures.keys().next().value);
+        this.departures.set(m.uid,{sid:m.sid,seq:m.seq,at:now});
+      }
       if(old){this.peers.delete(m.uid);this.notify({v:4,gone:m.uid},ws);if(ws!==old.ws)close(old.ws)}
       return 200;
     }
@@ -268,6 +297,10 @@ export class Garage extends DurableObject {
     const e=state.e, fresh=e && e.i!==old?.lastEvent;
     const row={uid:m.uid,sid:m.sid,room:ws?.deserializeAttachment()?.room,seq:m.seq,state,at:now,ws,
       lastEvent:e?.i??old?.lastEvent??0,eventAt:fresh?now:old?.eventAt??0};
+    if(m.sync){
+      row.sync=true;
+      row.rev=old?.rev && JSON.stringify(old.state)===JSON.stringify(state) ? old.rev : crypto.randomUUID();
+    }
     const changed=[row];
     if(fresh && e.to && e.to!==m.uid){
       const target=this.peers.get(e.to), r=vehicle(target?.state,e.slot,e.id);
@@ -281,6 +314,7 @@ export class Garage extends DurableObject {
         if(e.slot==="v" && drone.k===3)r.h2=e.h;
         delete r.g;
         if(target.state[e.slot]===r && target.state.a===(e.slot==="v"?1:2))target.state.a=0;
+        if(target.sync)target.rev=crypto.randomUUID();
         this.save(target);changed.push(target);
       } else {
         delete e.to;delete e.id;delete e.slot;
@@ -293,13 +327,14 @@ export class Garage extends DurableObject {
     return 200;
   }
   async fetch(req){
-    if(new URL(req.url).pathname==="/health")return json({protocol:4,room:"ready",limit:CAP,equipment:7});
+    if(new URL(req.url).pathname==="/health")return json({protocol:4,room:"ready",limit:CAP,equipment:7,sync:71});
     if(req.headers.get("Upgrade")?.toLowerCase()==="websocket"){
       this.sweep(Date.now());
       if(this.host.getWebSockets().length>=CAP+4)return fail("busy",429);
       const [client,server]=Object.values(new WebSocketPair());
       this.host.acceptWebSocket(server);
-      server.serializeAttachment({opened:Date.now(),room:new URL(req.url).searchParams.get("room")});
+      const u=new URL(req.url);
+      server.serializeAttachment({opened:Date.now(),room:u.searchParams.get("room"),sync:u.pathname==="/v4/sync/live"});
       if(!await this.host.storage.getAlarm())await this.host.storage.setAlarm(Date.now()+TTL);
       return new Response(null,{status:101,webSocket:client});
     }
@@ -311,13 +346,13 @@ export class Garage extends DurableObject {
     }
     const status=this.update(m,null,Date.now());
     if(status>=400)return fail(status===409?"occupied":"busy",status);
-    return json(this.snapshot(Date.now()));
+    return json(this.poll(m,Date.now()));
   }
   webSocketMessage(ws,data) {
     let m;
     try{if(typeof data==="string"&&data.length<=LIMIT)m=JSON.parse(data)}catch{}
     const prev=ws.deserializeAttachment();
-    if(!valid(m)||(prev?.room&&m.room!==prev.room)||(prev?.uid&&(m.uid!==prev.uid||m.sid!==prev.sid)))return close(ws,4003);
+    if(!valid(m)||!!prev?.sync!==(m.sync===true)||(prev?.room&&m.room!==prev.room)||(prev?.uid&&(m.uid!==prev.uid||m.sid!==prev.sid)))return close(ws,4003);
     const status=this.update(m,ws,Date.now());
     if(status>=400||m.leave)close(ws,status===409?4009:status===429?4029:1000);
   }
@@ -350,11 +385,11 @@ h1{font-size:clamp(23px,6vw,36px);line-height:1.16}p{color:#bccbd8}
 ol{list-style:none;padding:0;margin:32px 0}li{display:flex;justify-content:space-between;gap:14px;padding:14px 0;border-bottom:1px solid #344450}
 b{color:#67ebc8}button{background:#67ebc8;color:#101820;border:0;border-radius:10px;padding:14px 19px;font:inherit;font-weight:650;cursor:pointer}
 button:disabled{opacity:.55} #status{min-height:3em}</style>
-<main><small>AXAHUB / GARAGE 07</small><h1>Проверка синхронизации</h1>
+<main><small>AXAHUB / GARAGE 7.1</small><h1>Проверка синхронизации</h1>
 <p>Два тестовых игрока подключатся в отдельную комнату Cloudflare. Проверка не затрагивает игровые серверы Roblox.</p>
 <ol><li>Первое подключение<b>—</b></li><li>Бусик у второго игрока<b>—</b></li>
 <li>Общий урон от FPV<b>—</b></li><li>Второе попадание в бусик<b>—</b></li>
-<li>Экипировка, стрельба и постройки<b>—</b></li><li>Обломки при позднем входе по HTTP<b>—</b></li><li>60 объектов и дверь дома<b>—</b></li><li>Передача 60 объектов из HTTP в WebSocket<b>—</b></li><li>Выход из комнаты<b>—</b></li></ol>
+<li>Экипировка, стрельба и постройки<b>—</b></li><li>Обломки при позднем входе по HTTP<b>—</b></li><li>60 объектов и дверь дома<b>—</b></li><li>Передача 60 объектов из HTTP в WebSocket<b>—</b></li><li>Обмен без повтора построек<b>—</b></li><li>Отдельная комната для старых версий<b>—</b></li><li>Выход из комнаты<b>—</b></li></ol>
 <button>Запустить проверку</button><p id="status" role="status"></p></main>
 <script>
 const button=document.querySelector("button"), marks=document.querySelectorAll("b"), statusLine=document.getElementById("status");
@@ -362,17 +397,17 @@ button.onclick=async()=>{
   button.disabled=true;marks.forEach(m=>m.textContent="—");statusLine.textContent="Подключаемся…";
   const room="0:"+crypto.randomUUID(), sockets=[],ids=[0,1,2,3].map(()=>crypto.randomUUID());
   const frame=[0,1,3,0,0,0],h=[0,2,3,0,1,0];
-  const msg=(n,seq,state)=>JSON.stringify({uid:String(n),sid:ids[n],room,seq,state,leave:!state});
+  const msg=(n,seq,state)=>JSON.stringify({uid:String(n),sid:ids[n],room,sync:true,seq,state,leave:!state});
   const pause=n=>new Promise(r=>setTimeout(r,n));
   const ok=i=>marks[i].textContent="Готово";
   const start=n=>{
-    const ws=new WebSocket("wss://"+location.host+"/v4/live?room="+room);
+    const ws=new WebSocket("wss://"+location.host+"/v4/sync/live?room="+room);
     ws.rows={};sockets.push(ws);
     ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.gone)delete ws.rows[m.gone];for(const row of m.peers||[])ws.rows[row.uid]=row.state};
     return ws;
   };
   const wait=async fn=>{for(let i=0;i<100;i++){if(fn())return;await pause(60)}throw Error("Тайм-аут")};
-  const post=async data=>{const r=await fetch("/v4/state",{method:"POST",headers:{"Content-Type":"application/json"},body:data});if(!r.ok)throw Error("HTTP "+r.status);return r.json()};
+  const post=async data=>{const r=await fetch("/v4/sync/state",{method:"POST",headers:{"Content-Type":"application/json"},body:data});if(!r.ok)throw Error("HTTP "+r.status);return r.json()};
   try{
     const a=start(1);
     await wait(()=>a.readyState===1);
@@ -410,11 +445,23 @@ button.onclick=async()=>{
     await pause(240);
     ok(6);
     const reverse=await post(msg(3,3,{a:0,z:1,kit:{life:56,seq:0,w:1,items,riding:21}}));
-    if(reverse.peers.find(p=>p.uid==="3")?.state.kit?.items?.length!==60)throw Error("HTTP не принял сцену");
+    // A compact poll does not echo the sender's own objects. Verify delivery
+    // at both receivers, including the final item and the damaged crate.
     await wait(()=>a.rows[3]?.kit?.items?.length===60 && b.rows[3]?.kit?.riding===21);
-    ok(7);await post(msg(3,4));b.close();
-    await wait(()=>!a.rows[2] && !a.rows[3]);ok(8);
-    statusLine.textContent="Все 9 проверок прошли. Соединения WebSocket и HTTP работают в этом браузере.";
+    if(!reverse.peers.some(p=>p.uid==="3") || !b.rows[3].kit.items[50].x ||
+        a.rows[3].kit.items[59].i!==60)throw Error("Проверка передачи по HTTP");
+    ok(7);
+    const known={"2":reverse.peers.find(p=>p.uid==="2").rev};
+    await pause(230);
+    const delta=await post(JSON.stringify({...JSON.parse(msg(3,4,{a:0,z:1})),known}));
+    if(!delta.peers.some(p=>p.uid==="2"&&p.same&&!p.state))throw Error("Повтор сцены");
+    ok(8);
+    const legacy=await fetch("/v4/state",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({uid:"1",sid:ids[1],room,seq:1,leave:true})});
+    if(!legacy.ok||(await legacy.json()).peers.length||!b.rows[1])throw Error("Изоляция комнат");
+    ok(9);await post(msg(3,5));b.close();
+    await wait(()=>!a.rows[2] && !a.rows[3]);ok(10);
+    statusLine.textContent="Все 11 проверок прошли. Соединения WebSocket и HTTP работают в этом браузере.";
   }catch(e){statusLine.textContent="Проверка не завершена. "+e.message}
   finally{for(const s of sockets)s.close();button.disabled=false}
 };
@@ -427,24 +474,30 @@ export default {
       return new Response(checkPage,{headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store"}});
     if(req.method==="GET" && u.pathname==="/health")
       return env.ROOMS.getByName("health").fetch("https://room/health");
-    if(req.method==="GET" && u.pathname==="/v4/live" && req.headers.get("Upgrade")?.toLowerCase()==="websocket"){
+    // Separate Durable Objects prevent legacy, always-on clients from
+    // receiving opted-in data, even when the Roblox JobId is identical.
+    const sync=u.pathname.startsWith("/v4/sync/");
+    const route=sync?u.pathname.replace("/v4/sync/","/v4/"):u.pathname;
+    const channel=id=>env.ROOMS.getByName(sync?"sync71:"+id:id);
+    const accepts=m=>valid(m)&&(m.sync===true)===sync;
+    if(req.method==="GET" && route==="/v4/live" && req.headers.get("Upgrade")?.toLowerCase()==="websocket"){
       const id=u.searchParams.get("room");
       if(!room(id))return fail("room");
-      return env.ROOMS.getByName(id).fetch(req);
+      return channel(id).fetch(req);
     }
-    if(req.method==="POST" && u.pathname==="/v4/batch"){
+    if(req.method==="POST" && route==="/v4/batch"){
       if(!req.headers.get("content-type")?.toLowerCase().startsWith("application/json"))return fail("json",415);
       const m=await read(req,LIMIT*CAP+128);
       if(!room(m?.room)||!Array.isArray(m.rows)||!int(m.rows.length,1,CAP))return fail("invalid");
-      const rows=m.rows.filter(r=>valid(r)&&JSON.stringify(r).length<=LIMIT);
+      const rows=m.rows.filter(r=>accepts(r)&&JSON.stringify(r).length<=LIMIT);
       if(!rows.length)return fail("invalid");
-      return env.ROOMS.getByName(m.room).fetch("https://room/batch",{method:"POST",body:JSON.stringify(rows)});
+      return channel(m.room).fetch("https://room/batch",{method:"POST",body:JSON.stringify(rows)});
     }
-    if(req.method==="POST" && u.pathname==="/v4/state"){
+    if(req.method==="POST" && route==="/v4/state"){
       if(!req.headers.get("content-type")?.toLowerCase().startsWith("application/json"))return fail("json",415);
       const m=await read(req,LIMIT);
-      if(!room(m?.room)||!valid(m))return fail("invalid");
-      return env.ROOMS.getByName(m.room).fetch("https://room/state",{method:"POST",body:JSON.stringify(m)});
+      if(!room(m?.room)||!accepts(m))return fail("invalid");
+      return channel(m.room).fetch("https://room/state",{method:"POST",body:JSON.stringify(m)});
     }
     return fail("not_found",404);
   }

@@ -1,4 +1,4 @@
--- busikTSK / Garage 7.0  •  AXAHUB API 9
+-- busikTSK / Garage 7.1  •  AXAHUB API 9
 -- Выбери транспорт, нажми «Сесть». E — выход / посадка рядом с транспортом.
 -- Самолёт: W/S — тяга и тормоз, A/D — курс, Space/Ctrl — вверх и вниз.
 -- E в воздухе — прыжок с парашютом.
@@ -7,7 +7,7 @@
 -- FPV: W/S — тяга, A/D — боковое движение, Space/Ctrl — высота, Q — тормоз.
 -- 1 / 2 — АК / РПГ. ЛКМ — огонь, ПКМ / Z — 2×, C — вид, R — смена магазина, X — убрать.
 -- Бусик: Ctrl в повороте — занос. Питбайк: Ctrl + W — свеча. E — выйти.
--- Общая косметическая сцена в пределах сервера. Для полёта нужны разрешённые игрой перемещения персонажа.
+-- Синхронизация по кнопке для участников 7.1 на одном сервере. Для полёта нужны разрешённые игрой перемещения персонажа.
 -- GLB 3837551058b5898614f194c9416fe342002f2112. При отсутствии сети и кэша
 -- используется встроенная геометрия фургона. Биплан работает автономно.
 local V, CF, A = Vector3.new, CFrame.new, CFrame.Angles
@@ -3828,7 +3828,9 @@ end
 local function encodeFrame(cf)
     local x,y,z=cf:ToOrientation()
     local p=cf.Position
-    return {p.X,p.Y,p.Z,x,y,z}
+    local out={p.X,p.Y,p.Z,x,y,z}
+    for i=1,6 do out[i]=math.floor(out[i]*1000+.5)/1000 end
+    return out
 end
 local function decodeFrame(a)
     return CF(a[1],a[2],a[3])*CFrame.fromOrientation(a[4],a[5],a[6])
@@ -3856,15 +3858,24 @@ local function networkScene(api,user,scene,audio,tr,label,getState,onHit)
     local http=game:GetService("HttpService")
     local players=game:GetService("Players")
     local uid=tostring(user.UserId)
-    local room=tostring(game.PlaceId)..":"..tostring(game.JobId)
+    local host=type(api.Garage)=="table" and api.Garage or nil
+    local room=host and host.Room or (tostring(game.PlaceId)..":"..tostring(game.JobId))
     local peers=scene.peers
-    local net={seq=0,next=0,retry=0,last=-100,backoff=1}
+    local net={seq=scene.syncSeq or 0,next=0,retry=0,last=-100,backoff=1}
+    local skipEvent=scene.last
+    -- Do not publish recent local shots or replay a pre-join explosion.
+    scene.battle.hits={}
+    local function status(text,color)
+        if label.Text~=text then label.Text=text label.TextColor3=color end
+    end
     local url="axahub-garage-v4.moseevskihnikita0.workers.dev"
     local sid
     pcall(function() sid=http:GenerateGUID(false) end)
     if not sid then
         sid=string.gsub(string.rep("x",32),"x",function() return string.format("%x",math.random(0,15)) end)
     end
+    scene.syncSid=scene.syncSid or sid
+    sid=scene.syncSid
     local function remove(id)
         local p=peers[id]
         if not p then return end
@@ -3901,6 +3912,8 @@ local function networkScene(api,user,scene,audio,tr,label,getState,onHit)
         local target=decodeFrame(x.f)
         local fresh=not r
         if fresh then
+            if not scene.buildCredit then peer.moreRigs=true return end
+            scene.buildCredit=false
             r=newRig(kind,s.b,scale,false)
             peer[k]=r
             r.owner,r.id,r.base,r.paint=peer.uid,x.i,target,s.b
@@ -3931,18 +3944,23 @@ local function networkScene(api,user,scene,audio,tr,label,getState,onHit)
         if x.h2 then scene:blast(x.h2,r,fresh) end
     end
     local function fleet(p,s)
+        p.moreFleet=false
         if s.partial then return end
         local old,nextSet=p.parked or {},{}
         for _,x in ipairs(s.fleet or {}) do
             local r=old[x.i]
             old[x.i]=nil
             if r and r.kind~=x.k then dispose(r) r=nil end
-            if x.k<=2 then
+            if not r and not scene.buildCredit then
+                p.moreFleet=true
+            elseif x.k<=2 then
                 local key=x.k==1 and "v" or "p"
                 local holder={uid=p.uid,[key]=r}
                 vehicle(holder,key,x.k,{a=0,b=s.b,z=s.z,[key]=x})
                 r=holder[key]
+                if not r then p.moreFleet=true end
             elseif not r then
+                scene.buildCredit=false
                 r=newRig(x.k,false,1,false)
                 r.id,r.base=x.i,decodeFrame(x.f)
                 r.rack:PivotTo(r.base)
@@ -3957,34 +3975,13 @@ local function networkScene(api,user,scene,audio,tr,label,getState,onHit)
         for _,r in pairs(old) do dispose(r) end
         p.parked=nextSet
     end
-    local function receivePeer(row)
-        local id,s=row.uid,row.state
-        if id==uid then
-            if s.v and s.v.h then onHit(1,s.v) end
-            if s.p and s.p.h then onHit(2,s.p) end
-            for _,x in ipairs(s.fleet or {}) do if x.h then onHit(x.k,x) end end
-            net.last=scene.now
-            return
-        end
-        local player=players:GetPlayerByUserId(tonumber(id))
-        if not player or player==user then remove(id) return end
-        local p=peers[id]
-        if not p then
-            p={uid=id,player=player}
-            p.mask,p.release=visibility()
-            p.follow,p.undress=costume()
-            peers[id]=p
-        end
-        p.at=scene.now-(row.age or 0)*.001
-        p.state=s
-        scene.battle:peer(p,s)
-        vehicle(p,"v",1,s)
-        vehicle(p,"p",2,s)
-        fleet(p,s)
+    local function drone(p,s)
         local d=s.d
         if p.d and (not d or p.d.id~=d.i or p.d.kind~=d.k) then dispose(p.d) p.d=nil end
         if d then
             if not p.d then
+                if not scene.buildCredit then p.moreRigs=true return end
+                scene.buildCredit=false
                 local r=newRig(d.k,false,1,false)
                 p.d=r
                 r.id,r.base=d.i,decodeFrame(d.f)
@@ -4005,7 +4002,51 @@ local function networkScene(api,user,scene,audio,tr,label,getState,onHit)
                 if (r.target.Position-r.frame.Position).Magnitude>30 then r.frame=r.target end
             end
         end
+    end
+    -- Share one construction budget across all peers. Prioritize a current
+    -- driver or a flying drone, and retry missing models from the latest state.
+    local function rigs(p,s,loading)
+        p.moreRigs=false
+        if not loading or not p.d then drone(p,s) end
+        local first=s.a==2 and "p" or "v"
+        local second=first=="p" and "v" or "p"
+        for _,k in ipairs({first,second}) do
+            if not (loading and p[k]) then
+                vehicle(p,k,k=="v" and 1 or 2,s)
+            end
+        end
+    end
+    local function receivePeer(row)
+        local id,s=row.uid,row.state
+        if id==uid then
+            if s.v and s.v.h then onHit(1,s.v) end
+            if s.p and s.p.h then onHit(2,s.p) end
+            for _,x in ipairs(s.fleet or {}) do if x.h then onHit(x.k,x) end end
+            net.last=scene.now
+            if net.ws then net.socketFailures=0 end
+            return
+        end
+        local prior=peers[id]
+        if row.same or (prior and row.rev and prior.rev==row.rev) then
+            if prior and prior.rev==row.rev then prior.at=scene.now-(row.age or 0)*.001 end
+            return
+        end
+        local player=players:GetPlayerByUserId(tonumber(id))
+        if not player or player==user then remove(id) return end
+        local p=peers[id]
+        if not p then
+            p={uid=id,player=player}
+            p.mask,p.release=visibility()
+            p.follow,p.undress=costume()
+            peers[id]=p
+        end
+        p.at=scene.now-(row.age or 0)*.001
+        p.state,p.rev=s,row.rev
+        rigs(p,s)
+        scene.battle:peer(p,s)
+        fleet(p,s)
         local e=s.e
+        if e and not prior then p.event=e.i end
         if e and p.event~=e.i then
             p.event=e.i
             if e.k==1 and not e.to then scene:blast(e.h)
@@ -4017,29 +4058,36 @@ local function networkScene(api,user,scene,audio,tr,label,getState,onHit)
         end
     end
     local function receive(body)
-        if net.closed or type(body)~="string" or #body>600000 then return end
+        if net.closed then return end
+        if type(body)~="string" or #body>600000 then error("garage response") end
         local packet=http:JSONDecode(body)
-        if packet.v~=4 or (packet.room and packet.room~=room) then return end
+        if packet.v~=4 or (packet.room and packet.room~=room) then error("garage protocol") end
         if packet.gone then remove(packet.gone) return end
         local seen={}
         for _,row in ipairs(packet.peers) do
             seen[row.uid]=true
             local ok=pcall(receivePeer,row)
-            if not ok then remove(row.uid) end
+            if not ok then
+                net.renderError=scene.now
+                remove(row.uid)
+            end
         end
         if packet.full then
             for id in pairs(peers) do if not seen[id] then remove(id) end end
         end
-        net.backoff=1
+        net.backoff,net.failed=1,nil
     end
     local function draw(p,dt)
+        if scene.buildCredit and p.moreRigs then rigs(p,p.state,true) end
+        if scene.buildCredit and p.moreItems then scene.battle:peer(p,p.state,true) end
+        if scene.buildCredit and p.moreFleet then fleet(p,p.state) end
         local s=p.state
         local char=p.player.Character
         local root=char and char:FindFirstChild("HumanoidRootPart")
         scene.battle:draw(p,root,dt)
         scene.battle:body(p,root,dt)
         local dead=s.kit and s.kit.dead
-        if root and (s.a~=0 or s.u or dead) then p.mask(char) else p.release() end
+        if root and ((s.a==1 and p.v) or (s.a==2 and p.p) or s.u or dead) then p.mask(char) else p.release() end
         if root and s.a==0 and s.u and not dead then p.follow(char) else p.undress() end
         if root and s.c then
             if not p.chute then p.chute=canopy() end
@@ -4070,38 +4118,61 @@ local function networkScene(api,user,scene,audio,tr,label,getState,onHit)
     end
     local function payload(leaving)
         net.seq=net.seq+1
-        local m={uid=uid,sid=sid,room=room,seq=net.seq}
+        scene.syncSeq=net.seq
+        local m={uid=uid,sid=sid,room=room,seq=net.seq,sync=true}
         if leaving then m.leave=true else
             m.state=getState()
+            if m.state.e==skipEvent then m.state.e=nil end
+            if not net.ws and not net.relay then
+                local known={}
+                for id,p in pairs(peers) do if p.rev then known[id]=p.rev end end
+                if next(known) then m.known=known end
+            end
             if net.ws and not (scene.moving or scene.glide or scene.chute) then
                 local idle=http:JSONEncode(m.state)
                 if net.idle==idle and scene.now-(net.sentAt or 0)<2.8 then return nil end
                 net.idle=idle
             else net.idle=nil end
         end
-        return http:JSONEncode(m)
+        local data=http:JSONEncode(m)
+        if #data>16384 and m.known then
+            m.known=nil
+            data=http:JSONEncode(m)
+        end
+        return data
     end
     -- Supported hosts can provide a scoped bridge. No credentials in the addon.
     local bridge,connect,post
-    pcall(function() bridge=game:GetService("ReplicatedStorage"):FindFirstChild("AXAHUB_Garage4") end)
+    pcall(function() bridge=game:GetService("ReplicatedStorage"):FindFirstChild("AXAHUB_Garage71") end)
     pcall(function() connect=WebSocket and WebSocket.connect end)
     if not connect then pcall(function() connect=websocket and websocket.connect end) end
     pcall(function() post=request end)
     if not post then pcall(function() post=http_request end) end
     if not post and type(api.Request)=="function" then post=function(opt) return api:Request(opt) end end
-    if type(api.Garage)=="table" and type(api.Garage.Exchange)=="function" then
-        post=function(opt) return {Body=api.Garage:Exchange(opt.Body)} end
+    if host and type(host.Open)=="function" then
+        connect=function() return host:Open() end
+    end
+    if host and type(host.Exchange)=="function" then
+        post=function(opt) return {Body=host:Exchange(opt.Body)} end
     end
     if bridge and bridge:IsA("RemoteFunction") then
         post=function(opt) return {Body=bridge:InvokeServer(opt.Body)} end
         connect=nil
-    end
-    if not room:match("^%d+:[a-fA-F0-9%-]+$") or not game.JobId:find("[1-9a-fA-F]") or #game.JobId<25 or (not connect and not post) then
-        label.Text=tr("Локально   ·   нет связи с гаражом","Local   ·   transport unavailable")
-        return
+        net.relay=true
+        room=nil -- The experience server supplies and validates its own room.
+    else
+        local job=type(room)=="string" and room:match("^%d+:([a-fA-F0-9%-]+)$")
+        if not connect and not post then
+            status(tr("Локально   ·   нужен хаб с Garage 7.1","Local   ·   Garage 7.1 hub required"),amber)
+            return
+        end
+        if not job or #job<25 or #job>46 or not job:find("[1-9a-fA-F]") then
+            status(tr("Локально   ·   нет ID сервера","Local   ·   no server ID"),amber)
+            return
+        end
     end
     local function exchange(data)
-        local result=post({Url="https://"..url.."/v4/state",Method="POST",
+        local result=post({Url="https://"..url.."/v4/sync/state",Method="POST",
             Headers={["Content-Type"]="application/json"},Body=data})
         if type(result)~="table" or type(result.Body)~="string" or
             (result.StatusCode and result.StatusCode~=200) then error("garage offline") end
@@ -4110,60 +4181,87 @@ local function networkScene(api,user,scene,audio,tr,label,getState,onHit)
     local function disconnect(ws)
         if ws~=net.ws then return end
         net.ws=nil
+        net.socketFailures=(net.socketFailures or 0)+1
+        if post and net.socketFailures>=2 then connect=nil end
         net.retry=scene.now+net.backoff
         net.backoff=math.min(12,net.backoff*2)
         net.last=-100
         if ws then pcall(function() ws:Close() end) end
     end
-    local function openSocket()
-        local ws=connect("wss://"..url.."/v4/live?room="..room)
-        if net.closed then ws:Close() return end
+    local function openSocket(attempt)
+        local ws=connect("wss://"..url.."/v4/sync/live?room="..room)
+        if net.closed or net.busy~=attempt then ws:Close() return end
         net.ws=ws
         ws.OnMessage:Connect(function(body) if net.ws==ws then pcall(receive,body) end end)
         ws.OnClose:Connect(function() disconnect(ws) end)
         net.started,net.next,net.idle=scene.now,0,nil
     end
     function net:step(dt)
+        if self.closed then return end
         local t=scene.now
+        scene.buildCredit=true
         local count=0
         for id,p in pairs(peers) do
-            if t-p.at>18 or not p.player.Parent or not pcall(draw,p,dt) then remove(id)
+            if t-p.at>8 or not p.player.Parent then remove(id)
+            elseif not pcall(draw,p,dt) then self.renderError=t remove(id)
             else count=count+1 end
         end
-        if t-self.last<7 then
-            label.Text=string.format(tr("Общий гараж   ·   %d в сети","Shared garage   ·   %d online"),count+1)
-                ..(self.ws and "   /   WS" or "   /   HTTP")
-            label.TextColor3=mint
-        else
-            label.Text=tr("Локально   ·   подключаюсь…","Local   ·   connecting…")
-            label.TextColor3=amber
+        if t-(self.labelAt or -1)>.25 then
+            self.labelAt=t
+            if t-(self.renderError or -10)<3 then
+                status(tr("Не удалось показать объект игрока","Could not render a peer object"),amber)
+            elseif t-self.last<5 then
+                status(string.format(tr("Общий гараж   ·   %d в сети","Shared garage   ·   %d online"),count+1)
+                    ..(self.relay and "   /   Roblox" or self.ws and "   /   WS" or "   /   HTTP"),mint)
+            elseif self.failed or t-(self.begin or t)>5 then
+                status(tr("Нет ответа   ·   повтор подключения","No response   ·   retrying"),amber)
+            else
+                status(tr("Подключаюсь к гаражу…","Connecting to garage…"),amber)
+            end
         end
-        if self.busy or self.closed then return end
+        self.begin=self.begin or t
+        if self.closed then return end
+        if self.busy then
+            if t-self.busy<9 then return end
+            -- Do not let a hung attempt block all later connections.
+            self.busy=nil
+            self.failed=true
+            if post then connect=nil end
+        end
         if self.ws and t-math.max(self.started,self.last)>7 then disconnect(self.ws) end
-        if self.ws and ((scene.last and scene.last.i~=self.sent) or scene.battle.seq~=self.round)
-            and t>=(self.sentAt or 0)+.051 then
+        if ((scene.last and scene.last.i~=self.sent) or scene.battle.seq~=self.round
+            or self.activity~=scene.activity()) and t>=(self.sentAt or 0)+(self.ws and .051 or .16) and not self.failed then
             self.next=t
         end
         if not self.ws and connect and t>=self.retry then
-            self.busy=true
+            self.busy=t
             api:Spawn(function()
-                if not pcall(openSocket) then disconnect(self.ws) end
+                if self.closed or self.busy~=t then return end
+                local ok=pcall(openSocket,t)
+                if self.closed or self.busy~=t then return end
+                if not ok then disconnect(self.ws) end
                 self.busy=false
             end)
         elseif t>=self.next and (self.ws or post) then
             local data=payload(false)
             if not data then self.next=t+.075 return end
+            self.sent,self.sentAt,self.round=scene.last and scene.last.i,t,scene.battle.seq
+            self.activity=scene.activity()
             if self.ws then
-                self.sent,self.sentAt,self.round=scene.last and scene.last.i,t,scene.battle.seq
                 local moving=scene.glide or scene.chute or scene.moving
                 self.next=t+(moving and .064 or .23)
                 if not pcall(function() self.ws:Send(data) end) then disconnect(self.ws) end
             else
-                self.next=t+.24
-                self.busy=true
+                -- One outstanding poll. Slow down when alone and idle.
+                self.next=t+((scene.moving or scene.glide or scene.chute) and .18 or count>0 and .23 or .32)
+                self.busy=t
                 api:Spawn(function()
-                    local ok=pcall(function() receive(exchange(data)) end)
+                    if self.closed or self.busy~=t then return end
+                    local ok,result=pcall(exchange,data)
+                    if self.closed or self.busy~=t then return end
+                    if ok then ok=pcall(receive,result) end
                     if not ok then
+                        self.failed=true
                         self.next=scene.now+self.backoff
                         self.backoff=math.min(12,self.backoff*2)
                     end
@@ -4173,13 +4271,17 @@ local function networkScene(api,user,scene,audio,tr,label,getState,onHit)
         end
     end
     function net:shutdown()
+        if self.closed then return end
         self.closed=true
         for id in pairs(peers) do remove(id) end
+        local goodbye=payload(true)
         if self.ws then
-            pcall(function() self.ws:Send(payload(true)) end)
+            pcall(function() self.ws:Send(goodbye) end)
             disconnect(self.ws)
         elseif post then
-            task.spawn(function() pcall(function() exchange(payload(true)) end) end)
+            -- The hub can finish a bounded leave even while cancelling addon tasks.
+            if host and type(host.Leave)=="function" then host:Leave(goodbye,net.relay)
+            else task.spawn(function() pcall(exchange,goodbye) end) end
         end
     end
     return net
@@ -4665,11 +4767,7 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
     local function round(n) return math.floor(n*100+.5)*.01 end
     local function pos(x) return V(x[1],x[2],x[3]) end
     local function vector(v) return {round(v.X),round(v.Y),round(v.Z)} end
-    local function point(p)
-        local out=encodeFrame(p)
-        for i=1,6 do out[i]=math.floor(out[i]*1000+.5)/1000 end
-        return out
-    end
+    local point=encodeFrame
     local function away(r)
         return not r or not r.Parent or not workspace.CurrentCamera
     end
@@ -5568,10 +5666,11 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         for _,r in pairs(p.items or {}) do dispose(r) end
         p.items,p.bike,p.gun,p.serial,p.mountPose=nil,nil,nil,nil,nil
     end
-    function b:peer(p,s)
+    function b:peer(p,s,loading)
         local k=s.kit
-        if not k then self:remove(p) return end
+        if not k then self:remove(p) p.moreItems=false return end
         p.items=p.items or {}
+        p.moreItems=false
         if not k.partial then
             local list=k.items or {}
             local riding,mount=k.riding,k.mount
@@ -5589,35 +5688,44 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
                 local i,kind=item.i,item.k
                 seen[i]=true
                 local r=p.items[i]
-                local frame=decodeFrame(item.f)
-                if r and (r.slot~=kind or (r.alt or false)~=(item.alt or false) or (r.broken and not item.x)) then dispose(r) r=nil end
-                local fresh=not r
-                if fresh then r=create(kind,frame,i,item.alt) p.items[i]=r end
-                if kind=="bike" and not r.broken then
-                    local elapsed=scene.now-(r.sample or -1)
-                    local delta=r.goal and frame.Position-r.goal.Position or ZERO
-                    r.period=elapsed>.015 and elapsed<.55 and delta.Magnitude<elapsed*85 and elapsed or 0
-                    r.velocity=r.period>0 and delta/elapsed or ZERO
-                    r.sample=scene.now
-                    r.goal,r.steer=frame,item.t or 0
-                    if i~=riding and (not r.parked or fresh or item.x) then bikePose(r,frame,r.steer) end
-                    r.parked=i~=riding
-                    if r.parked and r.engine then r.engine:Destroy() r.engine=nil end
-                elseif kind=="auto" and item.d then r.track=pos(item.d).Unit
-                elseif r.parts then
-                    local cut=item.cut
-                    if item.c and item.c~=r.received then
-                        cut=unpackMask(item.c)
-                        r.received=item.c
-                    end
-                    if cut and cut~="" and cut~=r.cut then breakSections(r,cut,scene,fresh) end
-                    if r.open~=item.o then
-                        r.open=item.o
-                        if not fresh then audio:one("door",.42,1) end
-                    end
-                    if fresh then leaf(r) end
+                if r and (r.slot~=kind or (r.alt or false)~=(item.alt or false) or (r.broken and not item.x)) then
+                    dispose(r) p.items[i]=nil r=nil
                 end
-                if item.x then ruin(r,not fresh and p.player or nil) end
+                if not r and not scene.buildCredit then
+                    p.moreItems=true
+                elseif not (loading and r) then
+                    local frame=decodeFrame(item.f)
+                    local fresh=not r
+                    if fresh then
+                        scene.buildCredit=false
+                        r=create(kind,frame,i,item.alt) p.items[i]=r
+                    end
+                    if kind=="bike" and not r.broken then
+                        local elapsed=scene.now-(r.sample or -1)
+                        local delta=r.goal and frame.Position-r.goal.Position or ZERO
+                        r.period=elapsed>.015 and elapsed<.55 and delta.Magnitude<elapsed*85 and elapsed or 0
+                        r.velocity=r.period>0 and delta/elapsed or ZERO
+                        r.sample=scene.now
+                        r.goal,r.steer=frame,item.t or 0
+                        if i~=riding and (not r.parked or fresh or item.x) then bikePose(r,frame,r.steer) end
+                        r.parked=i~=riding
+                        if r.parked and r.engine then r.engine:Destroy() r.engine=nil end
+                    elseif kind=="auto" and item.d then r.track=pos(item.d).Unit
+                    elseif r.parts then
+                        local cut=item.cut
+                        if item.c and item.c~=r.received then
+                            cut=unpackMask(item.c)
+                            r.received=item.c
+                        end
+                        if cut and cut~="" and cut~=r.cut then breakSections(r,cut,scene,fresh) end
+                        if r.open~=item.o then
+                            r.open=item.o
+                            if not fresh then audio:one("door",.42,1) end
+                        end
+                        if fresh then leaf(r) end
+                    end
+                    if item.x then ruin(r,not fresh and p.player or nil) end
+                end
             end
             for i,r in pairs(p.items) do
                 if not seen[i] then dispose(r) p.items[i]=nil end
@@ -5628,6 +5736,7 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
             end
             p.bike,p.gun=p.items[riding],p.items[mount]
         end
+        if loading then return end
         if p.held and p.held.kind~=k.w then drop(p,"held") end
         if (k.w==1 or k.w==2) and not p.held then p.held=weapon(k.w) end
         if not p.serial or p.life~=k.life then
@@ -5639,6 +5748,7 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
                 p.serial=shot.n
                 local z=pos(shot.z)
                 local function contact()
+                    if scene.peers[p.uid]~=p then return end
                     apply(shot,p.uid)
                     if shot.k==2 and shot.s~="v" and shot.s~="p" then scene:blast(packHit(z,UP)) end
                 end
@@ -5681,7 +5791,8 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         stance(p,root and p.player.Character,k.w,mounted,dt,k.reload,p.kick,root,mounted)
         for _,r in pairs(p.items or {}) do
             if r.door then leaf(r,dt) end
-            if r.radar and not r.broken then
+            if r.radar and not r.broken and scene.now>=(r.nextDraw or 0) then
+                r.nextDraw=scene.now+.06
                 r.radar:PivotTo(r.base*CF(0,5.3,2.4)*A(0,scene.now*2.7,0))
                 if r.track then gunPose(r,r.track,p.kick) end
             end
@@ -5848,7 +5959,7 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
                 self:clearItems()
             end}
         }
-        local heading=make("TextLabel",panel,{Text=tr("7.0    /    СНАРЯЖЕНИЕ И ОБЪЕКТЫ","7.0    /    EQUIPMENT AND PROPS"),Font=Enum.Font.GothamBold,
+        local heading=make("TextLabel",panel,{Text=tr("7.1    /    СНАРЯЖЕНИЕ И ОБЪЕКТЫ","7.1    /    EQUIPMENT AND PROPS"),Font=Enum.Font.GothamBold,
             TextColor3=mint,BackgroundTransparency=1,TextSize=12,Size=UDim2.new(1,0,0,24)})
         self.counters={}
         for i,v in ipairs(buttons) do
@@ -6980,6 +7091,30 @@ local function init(api)
         {Id="van",Color=api.Colors.Accent,AutoButtonColor=true,TextSize=16})
     status=api:CreateLabel("",{Id="van_state"})
     status.Size=UDim2.new(1,0,0,24)
+    local net,netLabel,toggleSync
+    local function syncCaption()
+        toggleSync.Text=net and tr("Синхронизация   ·   ВКЛ","Sync   ·   ON") or tr("Синхронизация   ·   ВЫКЛ","Sync   ·   OFF")
+        toggleSync.TextColor3=net and mint or ink
+    end
+    local function setSync(enabled)
+        if net then
+            local old=net
+            net=nil
+            old:shutdown()
+        end
+        netLabel.TextColor3=api.Colors.Muted
+        netLabel.Text=tr("Локально   ·   только мои объекты","Local   ·   my objects only")
+        if enabled and not closed then
+            netLabel.Text=tr("Подключаюсь к гаражу…","Connecting to garage…")
+            local ok,link=pcall(networkScene,api,user,scene,audio,tr,netLabel,scene.sharedState,scene.sharedHit)
+            if ok then net=link else netLabel.Text=tr("Локально   ·   ошибка запуска","Local   ·   connection failed") end
+        end
+        syncCaption()
+    end
+    toggleSync=api:CreateButton("",function() setSync(not net) end,
+        {Id="garage_toggle",Size=UDim2.new(1,0,0,38),AutoButtonColor=true})
+    netLabel=api:CreateLabel("",{Id="garage_sync"})
+    netLabel.Size=UDim2.new(1,0,0,26)
     -- Releasing the pointer must work even when the hub hotkey was rebound.
     local ancestor=status.Parent
     while ancestor and ancestor.Name~="MainFrame" do ancestor=ancestor.Parent end
@@ -7083,7 +7218,6 @@ local function init(api)
     guide=api:CreateLabel("",{Id="flight_guide"})
     guide.Size=UDim2.new(1,0,0,68)
 
-    local net
     local function state()
         local f,r=remote.flight,remote.rig
         scene.moving=active~=nil or battle.ride or battle.w>0 or (f and not f.shot)
@@ -7135,11 +7269,11 @@ local function init(api)
         if m and m.flight and m.air and m.root.Parent then scene:jump(m) end
         buttons()
     end
-    local netLabel=api:CreateLabel("",{Id="garage_sync"})
-    netLabel.Size=UDim2.new(1,0,0,26)
-    netLabel.Text=tr("Локально   ·   нет связи с гаражом","Local   ·   transport unavailable")
-    local netOK,link=pcall(networkScene,api,user,scene,audio,tr,netLabel,state,onHit)
-    if netOK then net=link end
+    function scene.activity()
+        return active or remote.flight or battle.ride or battle.station or battle.w
+    end
+    scene.sharedState,scene.sharedHit=state,onHit
+    setSync(false)
     api:AddCleanup(function() if net then net:shutdown() net=nil end end)
 
     local function cockpit()
@@ -7289,6 +7423,7 @@ local function init(api)
             if not running then
                 pcall(net.shutdown,net)
                 net=nil
+                syncCaption()
                 netLabel.Text=tr("Локально   ·   ошибка связи","Local   ·   connection error")
             end
         end

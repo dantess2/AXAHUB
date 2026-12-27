@@ -3,12 +3,13 @@
 local Http=game:GetService("HttpService")
 local Players=game:GetService("Players")
 local Storage=game:GetService("ReplicatedStorage")
-local url="https://axahub-garage-v4.moseevskihnikita0.workers.dev/v4/batch"
-if not Http.HttpEnabled or not game.JobId:find("[1-9a-fA-F]") or Storage:FindFirstChild("AXAHUB_Garage4") then return end
-local room=tostring(game.PlaceId)..":"..game.JobId
+local url="https://axahub-garage-v4.moseevskihnikita0.workers.dev/v4/sync/batch"
+if not Http.HttpEnabled or not game.JobId:find("[1-9a-fA-F]") or Storage:FindFirstChild("AXAHUB_Garage71") then return end
+local room=string.format("%.0f",game.PlaceId)..":"..game.JobId
 local bridge=Instance.new("RemoteFunction")
-bridge.Name="AXAHUB_Garage4"
+bridge.Name="AXAHUB_Garage71"
 local clients={}
+local lastInput={}
 local reply,lastOK=nil,-100
 local function joined(player)
     local c={uid=tostring(player.UserId),sid=Http:GenerateGUID(false),seq=0,at=-10}
@@ -95,8 +96,11 @@ local function combat(player,c,state,now)
                         local obstruction=workspace:Raycast(origin,z-origin,ray)
                         if not obstruction or obstruction.Instance:IsDescendantOf(target) then
                             c.nextHit=now+(s.k==2 and 2.26 or .095)
+                            local senderLife,targetLife=c.generation,dest.generation
                             local function resolve()
-                                if clients[victim]==dest and not dest.leave and victim.Character==target
+                                if c.generation~=senderLife or dest.generation~=targetLife then return end
+                                if clients[player]==c and not c.leave and c.life==kit.life and os.clock()-c.at<3
+                                    and clients[victim]==dest and not dest.leave and os.clock()-dest.at<3 and victim.Character==target
                                     and dest.life==s.j and hum.Parent and (tr.Position-z).Magnitude<6 then
                                     hum:TakeDamage(hum.MaxHealth)
                                 end
@@ -113,37 +117,50 @@ end
 
 bridge.OnServerInvoke=function(player,body)
     if type(body)~="string" or #body>16384 then return end
-    local c=clients[player] or joined(player)
     local now=os.clock()
-    if now-c.at<.12 then return end
-    c.at=now
+    local c=clients[player]
+    local prev=lastInput[player]
     local ok,m=pcall(Http.JSONDecode,Http,body)
-    if not ok or type(m)~="table" or (m.leave~=true and type(m.state)~="table") then return end
-    -- Never accept a player ID, server, destination or URL from a client.
-    c.leave=m.leave==true
+    if not ok or type(m)~="table" or m.sync~=true or type(m.sid)~="string" or #m.sid>40 or #m.sid<32
+        or type(m.seq)~="number" or m.seq%1~=0 or m.seq<1 or m.seq>2147483647
+        or (m.leave~=true and type(m.state)~="table") then return end
+    -- A delayed invocation cannot rejoin a departed session or stop a newer one.
+    if prev and prev.sid==m.sid and m.seq<=prev.seq then return end
+    if m.leave==true and (not c or c.source~=m.sid) then return end
+    if c and m.leave~=true and now-c.at<.12 and not c.leave then return end
+    lastInput[player]={sid=m.sid,seq=m.seq}
+    c=c or joined(player)
+    if c.leave or c.source~=m.sid or now-c.at>3 then
+        c.life,c.serial,c.state,c.seen=nil,nil,nil,nil
+        c.generation=(c.generation or 0)+1
+    end
+    -- Roblox supplies player identity. Never accept a client-selected room or URL.
+    c.at,c.source,c.leave=now,m.sid,m.leave==true
     if not c.leave then combat(player,c,m.state,now) end
     c.seen=now
-    c.state=m.state
+    c.state=not c.leave and m.state or nil
     c.dirty=true
     if reply and now-lastOK<3 then return reply end
     return '{"v":4,"full":false,"peers":[]}'
 end
 Players.PlayerRemoving:Connect(function(player)
+    lastInput[player]=nil
     local c=clients[player]
-    if c then c.leave=true c.dirty=true end
+    if c then c.leave=true c.dirty=true c.state=nil end
 end)
 bridge.Parent=Storage
 local delay=.19
 while bridge.Parent do
     task.wait(delay)
     local batch={}
+    local sending={}
     for player,c in pairs(clients) do
-        if os.clock()-c.at>5 then c.leave=true c.dirty=true end
+        if os.clock()-c.at>5 then c.leave=true c.dirty=true c.state=nil end
         if c.dirty and #batch<32 then
             c.dirty=false
             c.seq=c.seq+1
-            batch[#batch+1]={uid=c.uid,sid=c.sid,seq=c.seq,state=c.state,leave=c.leave}
-            if c.leave then clients[player]=nil end
+            batch[#batch+1]={uid=c.uid,sid=c.sid,seq=c.seq,state=c.state,leave=c.leave,sync=true}
+            sending[player]=c
         end
     end
     if #batch>0 then
@@ -152,7 +169,13 @@ while bridge.Parent do
         end)
         if ok and type(result)=="string" and #result<600000 then
             reply,lastOK,delay=result,os.clock(),.19
+            for player,c in pairs(sending) do
+                if clients[player]==c and c.leave and not c.dirty then clients[player]=nil end
+            end
         else
+            for player,c in pairs(sending) do
+                if c.leave and os.clock()-c.at>12 then clients[player]=nil else c.dirty=true end
+            end
             delay=math.min(4,delay*2)
         end
     end

@@ -229,3 +229,79 @@ test("same place but different JobId, zero JobId and WebSocket room mismatch",as
   assert.equal(socket.code,4003);
   assert.equal(rooms.get(room).peers.size,1);
 });
+
+test("7.1 explicit participation, separate rooms, HTTP revisions, shots, cuts, leave and rejoin",async()=>{
+  const rooms=new Map();
+  const env={ROOMS:{getByName(k){
+    if(!rooms.has(k))rooms.set(k,new Garage({getWebSockets:()=>[]}));
+    return {fetch:(u,init)=>rooms.get(k).fetch(new Request(u,init))};
+  }}};
+  const room="19:"+"f".repeat(32);
+  const post=(m,route="sync/state")=>worker.fetch(new Request("https://unit/v4/"+route,{method:"POST",
+    headers:{"content-type":"application/json"},body:JSON.stringify({room,...m})}),env);
+  const alice={...msg("1",loaded()),sync:true},bob={...msg("2",van()),sync:true};
+  assert.equal((await post(msg("1",van()))).status,400);
+  assert.equal((await post(alice,"state")).status,400);
+  assert.equal((await post({...alice,sync:"true"})).status,400);
+  await post(alice);
+  const legacy=await (await post(msg("3",van()),"state")).json();
+  assert.deepEqual(legacy.peers.map(p=>p.uid),["3"]);
+  const initial=await (await post(bob)).json();
+  assert.deepEqual(initial.peers.map(p=>p.uid),["1","2"]);
+  const [a,b]=initial.peers;
+  assert.equal(a.state.kit.items.length,50);
+  assert.deepEqual(b.state,{});
+  assert.ok(a.rev);
+  const known={"1":a.rev};
+  const delta=await (await post({...bob,known,seq:2})).json();
+  assert.equal(delta.peers[0].state,undefined);
+  assert.equal(delta.peers[0].same,true);
+  assert.ok(JSON.stringify(delta).length<JSON.stringify(initial).length/5);
+  const g=rooms.get("sync71:"+room);
+  g.peers.get("1").at-=220;
+  const kit=alice.state.kit;
+  kit.shots=[{n:3,k:2,a:[0,0,1],z:[1,0,0],s:"house",u:"2",j:5}];
+  kit.seq=3;
+  kit.items[0].c="a1";
+  await post({...alice,seq:2});
+  const update=await (await post({...bob,known,seq:3})).json();
+  assert.notEqual(update.peers[0].rev,a.rev);
+  assert.equal(update.peers[0].state.kit.shots[0].n,3);
+  assert.equal(update.peers[0].state.kit.items[0].c,"a1");
+  await post({...alice,seq:4,leave:true});
+  await post({...alice,seq:3});
+  assert.deepEqual((await (await post({...bob,seq:4})).json()).peers.map(p=>p.uid),["2"]);
+  await post({...alice,seq:5});
+  assert.equal(g.peers.size,2);
+  assert.equal((await (await post({...bob,room:"19:"+"e".repeat(32)})).json()).peers.length,1);
+});
+test("7.1 WS opt-in and HTTP vehicle hit invalidate previously cached revisions",()=>{
+  const a=ws(),b=ws(),g=new Garage({getWebSockets:()=>[]});
+  const room="19:"+"f".repeat(32);
+  a.a={room,sync:true};
+  a.close=code=>a.code=code;
+  g.webSocketMessage(a,JSON.stringify({...msg("1",van()),room}));
+  assert.equal(a.code,4003);
+  assert.equal(g.peers.size,0);
+  b.a={room,sync:true};
+  const m=(id,state,seq=1)=>({...msg(id,state,seq),sync:true,room});
+  g.update(m("1",van()),null,1000);
+  g.update(m("2",drone(1)),b,1010);
+  const known={"1":b.sent.peers[0].rev};
+  g.update(m("2",{...drone(2),e:{k:1,i:2,h,to:"1",slot:"v",id:11}},2),b,1110);
+  assert.deepEqual(g.poll({uid:"1",sync:true},1120).peers[0].state.v.h,h);
+  assert.deepEqual(g.poll({uid:"2",sync:true,known},1120).peers[0].state.v.h,h);
+  g.sweep(9050);
+  assert.equal(b.sent.gone,"1");
+});
+test("7.1 experience relay drops rows without consent",async()=>{
+  const g=new Garage({getWebSockets:()=>[]});
+  const env={ROOMS:{getByName:id=>{
+    assert.equal(id,"sync71:1:"+"e".repeat(32));
+    return {fetch:(u,init)=>g.fetch(new Request(u,init))};
+  }}};
+  const rows=[msg("1",van()),{...msg("2",loaded()),sync:true}];
+  const result=await worker.fetch(new Request("https://unit/v4/sync/batch",{method:"POST",
+    headers:{"content-type":"application/json"},body:JSON.stringify({room:"1:"+"e".repeat(32),rows})}),env);
+  assert.deepEqual((await result.json()).peers.map(p=>p.uid),["2"]);
+});

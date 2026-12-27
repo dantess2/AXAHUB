@@ -1,20 +1,27 @@
 ## RU
 
-**busikTSK 7.0** · Бусик ТЦК, Потужнолёт, Герань и FPV
+**busikTSK 7.1** · Бусик ТЦК, Потужнолёт, Герань и FPV
 
-Включи аддон и выбери модель в меню «Транспорт». Нажми на превью, чтобы сменить ракурс. **H** открывает меню AXAHUB. Версия 7.0 видна в заголовке «Снаряжение и объекты».
+Включи аддон и выбери модель в меню «Транспорт». Нажми на превью, чтобы сменить ракурс. **H** открывает меню AXAHUB. Версия 7.1 видна в заголовке «Снаряжение и объекты».
 
 Для нового дома и навеса выбери «Дом · 1 этаж» или «Сетка · навес». Зелёная модель показывает место установки. Поверни её клавишами **Q / R**, подтверди **ЛКМ** или выйди по **X**. Для нейтрального оформления нажми «С символикой». Выбор действует на твоём экране для всех участников и сохраняется в настройках.
 
 ### Общий гараж
 
-Игроки с версией 7.0 на одном сервере Roblox видят технику друг друга, установку и стартовую площадку, полёты, фары, форму, парашюты, попадания и обломки. В общей сцене также видны оружие, прицеливание, стрельба, перезарядка, питбайк, зенитка и повреждённые постройки. Участникам с версией 4 доступны только прежние модели и события. Для совместной игры обновите аддон у всех.
+1. У обоих игроков должны быть AXAHUB с поддержкой Garage 7.1 и аддон 7.1. Зайдите в один экземпляр игры Roblox.
+2. Запустите busikTSK. В разделе транспорта нажмите **Синхронизация · ВЫКЛ**. У каждого должна появиться надпись **Синхронизация · ВКЛ**. Дождитесь **Общий гараж · 2 в сети** или большего числа.
+3. Проверьте постройку дома, открытие двери по **E** и повреждение стены из РПГ. Повреждения видны и тем, кто подключился позже. Постройки и техника загружаются постепенно, чтобы снизить нагрузку при входе.
+4. Нажмите кнопку ещё раз для выхода. Свои объекты останутся локально, чужие исчезнут. При повторном включении вернётся текущая сцена. После перезапуска аддона синхронизация выключена.
+
+Если написано **нужен хаб с Garage 7.1**, старая сборка хаба не передаёт аддону комнату или сетевой канал. Обновите сам хаб. Для своей игры доступен также серверный модуль.
+
+Игроки с версией 7.1 на одном сервере Roblox видят технику друг друга, установку и стартовую площадку, полёты, фары, форму, парашюты, попадания и обломки. В общей сцене также видны оружие, прицеливание, стрельба, перезарядка, питбайк, зенитка и повреждённые постройки. Игроки на старых версиях остаются в отдельной комнате. Для совместной игры обновите аддон у всех.
 
 **Попадания по игрокам.** Близкий взрыв поражает участников, включая оператора. Радиус FPV равен 6 студов (около 1,7 м), Герани — 16 студов (около 4,5 м). При поражении собственным дроном аддон запрашивает сброс своего персонажа. Если игра не применяет локальный сброс, в аддоне остаётся падение на пять секунд. Для подтверждённого сброса и урона другим участникам в своей игре установи обновлённый [серверный модуль](../../server/busikTSK/GarageRelay.server.lua) и разреши HTTP. Игроки без аддона и здания самой карты не разрушаются аддоном.
 
 - **Общий гараж · N в сети** показывает число участников, включая тебя. WS означает соединение WebSocket, HTTP — обмен снимками состояния. При входе загружается текущая сцена. После обрыва связи аддон пытается подключиться снова.
 - **Локально** означает, что другие игроки пока не видят твоих действий. Для связи нужен доступный в AXAHUB WebSocket или HTTP, либо установленный владельцем игры [серверный модуль](../../server/busikTSK/GarageRelay.server.lua). В одиночном режиме без JobId общей комнаты нет.
-- В комнате до 32 участников. В Cloudflare передаются идентификаторы игры, сервера и игрока, временный идентификатор сеанса, положение техники, объектов, направление прицеливания, события попаданий и состояния персонажей. Видео с камеры, чат, инвентарь игры и ключ AXAHUB остаются вне обмена. При отключении участника его модели убираются, при потере связи — после тайм-аута около 18 секунд.
+- В комнате до 32 участников. В Cloudflare передаются идентификаторы игры, сервера и игрока, временный идентификатор сеанса, положение техники, объектов, направление прицеливания, события попаданий и состояния персонажей. Видео с камеры, чат, инвентарь игры и ключ AXAHUB остаются вне обмена. При отключении участника его модели убираются, при потере связи — после тайм-аута около 8 секунд.
 - [Проверка Cloudflare](https://axahub-garage-v4.moseevskihnikita0.workers.dev/check) проверяет связь из браузера в отдельной тестовой комнате. Для проверки внутри AXAHUB смотри статус в гараже.
 
 ### Транспорт
@@ -48,7 +55,7 @@
 
 На игрока доступно по **10** домов, сеток, питбайков, ручных зениток, автозениток и ящиков. Варианты дома делят лимит домов, обе сетки делят лимит сеток. При установке одиннадцатого исчезает самый старый своего вида. «Очистить стоянку» также убирает транспорт и обломки.
 
-Питбайк и обе зенитки разрушаются при близком взрыве. Обломки остаются до удаления. У Герани радиус повреждения сетки и дома вдвое меньше стандартного. Для одинакового вида сцены у всех участников должна быть версия 7.0. При большом количестве деталей на слабых устройствах может снизиться частота кадров.
+Питбайк и обе зенитки разрушаются при близком взрыве. Обломки остаются до удаления. У Герани радиус повреждения сетки и дома вдвое меньше стандартного. Для одинакового вида сцены у всех участников должна быть версия 7.1. При большом количестве деталей на слабых устройствах может снизиться частота кадров.
 
 ### Герань и FPV
 
@@ -68,17 +75,19 @@
 
 ## EN
 
-**busikTSK 7.0** · Van, barrel biplane, Geran and FPV quad
+**busikTSK 7.1** · Van, barrel biplane, Geran and FPV quad
 
-Choose a vehicle and tap the preview to change the angle. **H** opens AXAHUB. The equipment header shows 7.0. Toggle Marked / Plain to hide insignia on your screen. The setting is saved.
+Choose a vehicle and tap the preview to change the angle. **H** opens AXAHUB. The equipment header shows 7.1. Toggle Marked / Plain to hide insignia on your screen. The setting is saved.
 
 ### Shared garage
 
-Players running 7.0 on the same Roblox server share vehicles, lights, launch pads, flights, uniforms, parachutes, impacts and wrecks. Equipment, shots, reloads, bike poses, the turret and damaged structures are also shared. Update all participants for these features. A nearby blast affects the operator and other participants within 6 studs for FPV or 16 for Geran. A hit by your own drone requests a character reset. If local reset is unavailable, the addon shows a five-second elimination. Server-confirmed resets and damage require the updated server script installed in your own experience with HTTP enabled. Players outside the addon and native map structures are excluded.
+Use an AXAHUB build with Garage 7.1 and the 7.1 addon on both devices. Join the same Roblox server. Each player must click **Sync · OFF** under Vehicle. Wait for **Shared garage · 2 online** or more. Check the same house and door on both screens. Damage is restored on late join. Models appear over multiple frames to reduce stalls. Turn sync off to remove remote objects and keep your own locally. It starts off each time the addon loads. Older builds use separate rooms. If the host reports that a Garage 7.1 hub is required, update the hub too.
+
+Players running 7.1 on the same Roblox server share vehicles, lights, launch pads, flights, uniforms, parachutes, impacts and wrecks. Equipment, shots, reloads, bike poses, the turret and damaged structures are also shared. Update all participants for these features. A nearby blast affects the operator and other participants within 6 studs for FPV or 16 for Geran. A hit by your own drone requests a character reset. If local reset is unavailable, the addon shows a five-second elimination. Server-confirmed resets and damage require the updated server script installed in your own experience with HTTP enabled. Players outside the addon and native map structures are excluded.
 
 **Shared garage · N online** includes you. WS uses WebSocket and HTTP uses snapshots. Joining loads the current scene. **Local** means sharing is unavailable or reconnecting. The host must expose WebSocket, HTTP or the optional [server relay](../../server/busikTSK/GarageRelay.server.lua). An empty JobId disables networking. [Test Cloudflare in your browser](https://axahub-garage-v4.moseevskihnikita0.workers.dev/check) separately from the in-game connection.
 
-Rooms have up to 32 participants. Cloudflare receives the game, server and player IDs, a temporary session ID, vehicle and prop poses, aim direction, hit events and state flags. Chat, game inventory, camera video and license keys are excluded. Departing players are removed on disconnect or after about 18 seconds of inactivity.
+Rooms have up to 32 participants. Cloudflare receives the game, server and player IDs, a temporary session ID, vehicle and prop poses, aim direction, hit events and state flags. Chat, game inventory, camera video and license keys are excluded. Departing players are removed on disconnect or after about 8 seconds of inactivity.
 
 ### Controls
 
