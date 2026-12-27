@@ -1,8 +1,8 @@
--- busikTSK / Garage 3.1  •  AXAHUB API 9
+-- busikTSK / Garage 3.1.1  •  AXAHUB API 9
 -- Выбери транспорт, нажми «Сесть». E — выход / посадка рядом с транспортом.
 -- Самолёт: W/S — тяга и тормоз, A/D — курс, Space/Ctrl — вверх и вниз.
 -- E в воздухе — автопосадка с выходом. Повторное E отменяет посадку.
--- Звук: H — клаксон бусика. Громкость аддона сохраняется в гараже.
+-- Звук: G — клаксон бусика. H остаётся за AXAHUB. Громкость аддона сохраняется в гараже.
 -- Герань: F рядом с установкой → R. WASD, Пробел/Ctrl, ПКМ. C — вид, V — помехи, X — выход.
 -- Форма и полёт Герани локальные. Вещи остаются у игрока.
 -- Локальная графика. Для полёта нужны разрешённые игрой перемещения персонажа.
@@ -1897,11 +1897,16 @@ local function accents(rig)
                 Brightness=p.Name=="Stop" and 1.15 or .72,Enabled=false,Shadows=false})
         elseif p.Name=="Wing light" then
             rig.trails=rig.trails or {}
-            local a=make("Attachment",p,{Position=V(0,.055,0)*rig.scale})
-            local b=make("Attachment",p,{Position=V(0,-.055,0)*rig.scale})
-            table.insert(rig.trails,make("Trail",p,{Attachment0=a,Attachment1=b,
-                Color=ColorSequence.new(ink),Transparency=NumberSequence.new(.59,1),
-                Lifetime=.38,MinLength=.08,FaceCamera=true,Enabled=false}))
+            -- AXAHUB API 9 has ColorSequence but no numeric sequence constructors.
+            -- Use a fine, short ribbon when per-point transparency is unavailable.
+            local width=NumberSequence and .055 or .017
+            local a=make("Attachment",p,{Position=V(0,width,0)*rig.scale})
+            local b=make("Attachment",p,{Position=V(0,-width,0)*rig.scale})
+            local trail=make("Trail",p,{Attachment0=a,Attachment1=b,
+                Color=ColorSequence.new(ink),Lifetime=NumberSequence and .38 or .18,
+                MinLength=.08,FaceCamera=true,Enabled=false})
+            if NumberSequence then trail.Transparency=NumberSequence.new(.59,1) end
+            table.insert(rig.trails,trail)
         end
     end
 end
@@ -2052,7 +2057,7 @@ local function newRig(kind,striped,scale,preview)
         folder:Destroy()
         error(rig)
     end
-    if not preview and kind~=3 then accents(rig) end
+    if not preview and kind~=3 then pcall(accents,rig) end
     rig.kind,rig.angle,rig.radius=kind,.334,rig.radius or .94
     return rig
 end
@@ -2137,7 +2142,7 @@ local function remotePanel(api,input,tr,parent,command)
     ui.fx=fx
     ui.tracking=frame(fx,"Sync",0,0,0,16,ink,.96)
     ui.tracking.Size=UDim2.new(1,0,0,16)
-    make("UIGradient",ui.tracking,{Rotation=90,Transparency=NumberSequence.new(1,0)})
+    make("UIGradient",ui.tracking,{Rotation=90,Color=ColorSequence.new(navy,ink)})
     for i=1,48 do
         local scan=frame(fx,"Line",0,(i-1)/48,0,1,black,.87)
         scan.Size=UDim2.new(1,0,0,1)
@@ -2251,15 +2256,8 @@ local function telemetry(ui,f,tr,filter)
 end
 
 
--- Client-only effects: a light pulse, expanding hot gas, smoke and embers.
--- Keep the aircraft in the first frames of the outside shot.
-local function burst(f)
-    local fx=f.fx
-    f.audio:one("boom",1,.94,0,2.18)
-    f.audio:one("fragments",.79,1.08,.12,1.68)
-    local source=piece(fx,"Flash",rgb(255,222,140),CF(f.impact),V(.18,.18,.18),neon,Enum.PartType.Ball)
-    f.glow=source
-    f.light=make("PointLight",source,{Brightness=13,Range=32,Color=rgb(255,172,78),Shadows=false})
+-- Native emitter profiles are available only in hosts exposing all three types.
+local function particleBurst(source)
     local function puff(name,tex,col,alpha,sz,speed,life,accel,drag,emission,count)
         local e=make("ParticleEmitter",source,{Name=name,Texture="rbxasset://textures/particles/"..tex..".dds",
             Enabled=false,Rate=0,LightEmission=emission,LightInfluence=0,Color=col,
@@ -2283,6 +2281,65 @@ local function burst(f)
         NumberRange.new(.7,1.3),-UP*9,3,.08,16)
     puff("Embers","sparkles_main",ColorSequence.new(bulb,amber),NumberSequence.new(.01,1),
         NumberSequence.new(.65,.04),NumberRange.new(22,52),NumberRange.new(.5,1.35),-UP*48,1.2,1,68)
+end
+
+-- AXAHUB API 9: use world-sized smoke and fire sprites with the same textures.
+-- Their positions, sizes and fades follow the replay clock, including on slow frames.
+local function localBurst(f,source)
+    f.puffs={}
+    local function layer(name,texture,count,color,radius,size,rise,life,delay)
+        for i=1,count do
+            local angle=i*2.4
+            local radiusAt=radius*(.54+.46*math.random())
+            local drift=V(math.cos(angle)*radiusAt,math.random()*rise,math.sin(angle)*radiusAt)
+            drift=drift+f.normal*math.max(0,.5-drift:Dot(f.normal))
+            local gui=make("BillboardGui",source,{Name=name,Size=UDim2.fromScale(1,1),
+                LightInfluence=0,AlwaysOnTop=false})
+            local image=make("ImageLabel",gui,{Size=UDim2.fromScale(1,1),BackgroundTransparency=1,
+                Image="rbxasset://textures/particles/"..texture..".dds",ImageColor3=color,
+                Rotation=math.deg(angle)%360,ImageTransparency=1})
+            table.insert(f.puffs,{gui=gui,image=image,drift=drift,rise=rise,
+                start=delay+math.random()*.045,duration=life*(.76+math.random()*.24),
+                size=size*(.72+math.random()*.28),alpha=name=="Flame" and .93 or .59})
+        end
+    end
+    layer("Dust","smoke_main",6,rgb(155,132,107),7,6,.85,1.08,0)
+    layer("Plume","smoke_main",9,rgb(58,54,51),4.4,9,5.3,2.08,.055)
+    layer("Flame","fire_main",8,rgb(255,137,47),3.7,6.6,2.6,.59,0)
+end
+
+local function animateBurst(f,age)
+    for i=#f.puffs,1,-1 do
+        local p=f.puffs[i]
+        local t=(age-p.start)/p.duration
+        if t>=1 then
+            p.gui:Destroy()
+            table.remove(f.puffs,i)
+        elseif t>=0 then
+            local expand=1-math.exp(-4*t)
+            local d=p.size*(.26+.74*expand)
+            p.gui.Size=UDim2.fromScale(d,d)
+            p.gui.StudsOffsetWorldSpace=p.drift*expand+UP*(p.rise*t*t)
+            p.image.ImageTransparency=1-p.alpha*math.min(1,t*9)*(1-t*t)
+        end
+    end
+    if #f.puffs==0 then f.puffs=nil end
+end
+
+-- Client-only effects: a light pulse, expanding hot gas, smoke and embers.
+-- Keep the aircraft in the first frames of the outside shot.
+local function burst(f)
+    local fx=f.fx
+    f.audio:one("boom",1,.94,0,2.18)
+    f.audio:one("fragments",.79,1.08,.12,1.68)
+    local source=piece(fx,"Flash",rgb(255,222,140),CF(f.impact),V(.18,.18,.18),neon,Enum.PartType.Ball)
+    f.glow=source
+    f.light=make("PointLight",source,{Brightness=13,Range=32,Color=rgb(255,172,78),Shadows=false})
+    if NumberSequence and NumberSequenceKeypoint and NumberRange then
+        particleBurst(source)
+    else
+        localBurst(f,source)
+    end
     f.shards={}
     for i=1,16 do
         local a=i*2.4
@@ -2303,6 +2360,7 @@ local function boomStep(f,rig,dt)
     end
     local a=math.max(0,t-.075)
     if f.glow then
+        if f.puffs then animateBurst(f,a) end
         f.light.Brightness=13*math.exp(-a*7)
         local size=.2+7*(1-math.exp(-a*19))
         f.glow.Size=V(size,size,size)
@@ -3291,7 +3349,10 @@ local function init(api)
             elseif key==keys.C then remote:command("view")
             elseif key==keys.V then remote:command("filter")
             else return false end
-        elseif key==keys.H then return honk()
+        elseif key==keys.G then
+            -- Let AXAHUB handle its own bindings even if the user rebinds the menu.
+            honk()
+            return false
         elseif key==keys.F and (remote.open or remote:near()) then
             if selected~=3 then choose(3) end
             remote:command("panel")
@@ -3407,7 +3468,7 @@ local function init(api)
         make("UICorner",instruments,{CornerRadius=UDim.new(0,9)})
         hornButton=make("TextButton",gui,{Name="Horn",AnchorPoint=Vector2.new(.5,1),
             Position=UDim2.new(.5,0,1,-166),Size=UDim2.fromOffset(137,34),
-            Text=(input.KeyboardEnabled and "[ H ]   " or "")..tr("Сигнал","Horn"),
+            Text=(input.KeyboardEnabled and "[ G ]   " or "")..tr("Сигнал","Horn"),
             TextColor3=mint,TextSize=14,Font=Enum.Font.GothamBold,Visible=false,
             BackgroundColor3=navy,BackgroundTransparency=.1,BorderSizePixel=0})
         make("UICorner",hornButton,{CornerRadius=UDim.new(0,10)})
