@@ -16,7 +16,7 @@ local function joined(player)
     return c
 end
 -- Health changes are exclusive to this experience's server. Never dispatch
--- damage from Cloudflare responses. Both players must have a live v5 session.
+-- damage from Cloudflare responses. Both players must have a live garage session.
 local function vec(t)
     if type(t)~="table" then return end
     for i=1,3 do
@@ -80,7 +80,8 @@ local function combat(player,c,state,now)
                             local function resolve()
                                 if clients[victim]==dest and not dest.leave and victim.Character==target
                                     and dest.life==s.j and hum.Parent and (tr.Position-z).Magnitude<6 then
-                                    hum:TakeDamage(hum.MaxHealth)
+                                    if player==victim and s.k==4 then hum.Health=0
+                                    else hum:TakeDamage(hum.MaxHealth) end
                                 end
                             end
                             if s.k==2 then task.delay(math.clamp((z-a).Magnitude/195,.09,3.8),resolve)
@@ -94,7 +95,7 @@ local function combat(player,c,state,now)
 end
 
 bridge.OnServerInvoke=function(player,body)
-    if type(body)~="string" or #body>4608 then return end
+    if type(body)~="string" or #body>16384 then return end
     local c=clients[player] or joined(player)
     local now=os.clock()
     if now-c.at<.12 then return end
@@ -132,7 +133,7 @@ while bridge.Parent do
         local ok,result=pcall(function()
             return Http:PostAsync(url,Http:JSONEncode({room=room,rows=batch}),Enum.HttpContentType.ApplicationJson)
         end)
-        if ok and type(result)=="string" and #result<220000 then
+        if ok and type(result)=="string" and #result<600000 then
             reply,lastOK,delay=result,os.clock(),.19
         else
             delay=math.min(4,delay*2)
