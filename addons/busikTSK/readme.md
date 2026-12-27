@@ -1,27 +1,59 @@
 ## RU
 
-**busikTSK 2.0** · Бусик ТЦК и самолёт-бочка
+**busikTSK 3.0** · Бусик ТЦК, Потужнолёт и Герань
 
-После обновления включи busikTSK в списке аддонов. Нажми на название в строке «Транспорт», выбери модель и нажми «Сесть». Нажатием на модель можно сменить ракурс.
+Включи аддон, открой «Транспорт» и выбери модель. Нажми на превью, чтобы сменить ракурс.
 
-- **E** — выйти или снова сесть рядом с дверью или кабиной.
-- **W / S** — разгон и торможение самолёта, **A / D** — поворот.
-- **Пробел / Ctrl** — подъём и снижение. Отпусти обе клавиши для удержания высоты.
+### Герань
+
+На ровной площадке нажми **«Поставить установку»**. Она появится рядом и будет направлена туда, куда смотрит персонаж. Подойди, нажми **F**, затем **«Запуск»** или **R**. Игрок остаётся на месте, камера летит с Геранью.
+
+- **W / S** — ускориться или замедлиться. Без нажатия поддерживается крейсерская скорость.
+- **A / D** — поворот. **Пробел / Ctrl** — набор высоты и снижение. Отпусти клавиши, чтобы выровняться.
+- **ПКМ** — удерживай и веди курсор от центра экрана для поворота и изменения высоты.
+- **C** — вид с борта или сзади. **V** — включить или убрать помехи и тряску. **X** — сразу завершить полёт.
+- На телефоне нажми «Пульт Герани». Стрелки отвечают за поворот и высоту, **+ / −** за скорость.
+
+На экране видны скорость, курс, высота над поверхностью и расстояние до установки. При столкновении внешняя камера показывает взрыв и через 2,35 секунды возвращается к игроку. Открой пустую установку по **F**, чтобы удалить или заменить её. В гараже можно вызвать новую в другом месте.
+
+### Форма ВСУ
+
+Нажми **«Надеть форму ВСУ»**. Форма повторяет движения аватара R6 или R15. Одежда, аксессуары и предметы в руках скрываются только у тебя. Повторное нажатие возвращает прежний вид. Инвентарь не меняется.
+
+### Бусик и Потужнолёт
+
+- **E** — выйти или снова сесть рядом с дверью или кабиной. «Вызвать сюда» вернёт транспорт со стоянки.
+- **W / S** — тяга и тормоз самолёта, **A / D** — поворот, **Пробел / Ctrl** — вверх и вниз.
 - **E в воздухе** — посадка с выходом. Повторное нажатие отменяет посадку.
-- **Вызвать сюда** — вернуть выбранный транспорт со стоянки.
 
-Модели видны только тебе. Полёт зависит от правил игры. Самолёт встроен в аддон. Для бусика AXAHUB берёт проверенный GLB с диска или скачивает его при первом запуске. Без доступа к модели доступен встроенный вариант.
+Модели и эффекты видны только тебе. Взрыв не наносит урона. Столкновения зависят от загруженной части карты, звук — от доступности аудио в игре. Для Потужнолёта нужны разрешённые игрой перемещения персонажа. Бусик загружается из проверенного кэша GLB или с GitHub. Без сети есть встроенный вариант.
 
 ## EN
 
-**busikTSK 2.0** · Panel van and barrel biplane
+**busikTSK 3.0** · TCK van, barrel biplane and Geran
 
-After updating, enable busikTSK in the addon list. Click the vehicle name to switch models, then select Enter or Board. Click the preview to change the camera angle.
+Enable the addon and pick a model under **Vehicle**. Tap the preview to change the angle.
 
-- **E** — exit or board near the doors or cockpit.
-- **W / S** — throttle and brake. **A / D** steer the plane.
-- **Space / Ctrl** — climb and descend. Release both to hold altitude.
+### Geran
+
+Stand on level ground and choose **Deploy launcher**. It appears nearby, facing the same way as your character. Press **F** nearby, then **Launch** or **R**. The character stays put while the camera follows the aircraft.
+
+- **W / S** — accelerate or slow down. Release to cruise.
+- **A / D** — turn. **Space / Ctrl** — climb or descend. Release to level off.
+- **Right mouse button** — hold and move the pointer off centre to steer.
+- **C** — onboard or chase camera. **V** — toggle interference and shake. **X** — end the flight immediately.
+- On touchscreens tap **Geran console**. Use the arrows to turn and change altitude, and **+ / −** for speed.
+
+The display shows speed, heading, height above ground and distance from the launcher. On impact the camera cuts to an outside view of the explosion, then returns after 2.35 seconds. Press **F** to remove or replace the empty launcher. You can also deploy a new one elsewhere from the garage.
+
+### AFU uniform
+
+Select **Wear AFU uniform** to switch your R6 or R15 avatar to a local uniform. Clothing, accessories and held items are hidden only on your screen. Press again to restore your appearance. Your inventory is unchanged.
+
+### Van and barrel plane
+
+- **E** — exit or board near the doors or cockpit. **Bring here** recalls a parked vehicle.
+- **W / S** — plane throttle and brake. **A / D** — turn. **Space / Ctrl** — climb and descend.
 - **E in flight** — land and exit. Press again to cancel landing.
-- **Bring here** — recall a parked vehicle.
 
-The models are local. Flight depends on the game’s movement rules. The plane is bundled with the addon. AXAHUB loads the van from its verified cache or downloads it on first use. A built-in van is available offline.
+Models and effects are local. Explosions cause no damage. Collision detection depends on loaded scenery. Sound depends on in-game audio permissions. Biplane flight requires the game to allow character movement. The van uses a verified cached GLB or downloads it from GitHub. An offline model is included.
