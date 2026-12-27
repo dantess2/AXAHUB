@@ -1,4 +1,4 @@
--- busikTSK / Garage 5.0  •  AXAHUB API 9
+-- busikTSK / Garage 6.0  •  AXAHUB API 9
 -- Выбери транспорт, нажми «Сесть». E — выход / посадка рядом с транспортом.
 -- Самолёт: W/S — тяга и тормоз, A/D — курс, Space/Ctrl — вверх и вниз.
 -- E в воздухе — прыжок с парашютом.
@@ -1569,6 +1569,7 @@ local sounds={
     wind=        {"6110983692",           .32, true,  "108780908532387"},
     launch=      {"9126229490",           .50, false, "9126229124"},
     drone=       {"114037851906101",      .37, true,  "9061990302"},
+    bikeEngine=  {"6667206432",           .44, true,  "6667206505"},
     piston=      {"6667206432",           .29, true,  "6667206505"},
     static=      {"8028069841",           .23, true,  "4498107260"},
     impact=      {"9120705982",           .50, false, "9126229490"},
@@ -1652,7 +1653,7 @@ local function garageAudio(api,volume)
         end
     end
     function self:prepare(kind)
-        warm({"click","relay","chime","latch","fabric"})
+        warm({"click","relay","chime","latch","fabric","bikeEngine"})
         warm(soundSets[kind==4 and 3 or kind])
     end
     -- A late click or launch is worse than a missed cue. Pending events expire
@@ -1676,6 +1677,14 @@ local function garageAudio(api,volume)
         if v.eq and high then v.high=high end
         if v.gain>.002 then playing[v]=true
         elseif playing[v] then stop(v) end
+    end
+    function self:motor(speed,gas,dt)
+        local load=clamp(abs(speed)/61,0,1)
+        local gear=math.floor(load*3.85)
+        loop("bikeEngine",.53+load*.35,.72+.81*load+.25*(load*3.85-gear)+.18*abs(gas),dt)
+    end
+    function self:parkBike()
+        if voices.bikeEngine then stop(voices.bikeEngine) end
     end
     function self:stop()
         for v in pairs(playing) do stop(v) end
@@ -2299,6 +2308,7 @@ end
 local function dispose(rig)
     if not rig then return end
     if rig.pilot and not rig.pilot.Parent then rig.pilot:Destroy() end
+    if rig.arms and not rig.arms.Parent then rig.arms:Destroy() end
     rig.root:Destroy()
 end
 local function newRig(kind,striped,scale,preview)
@@ -2814,7 +2824,10 @@ local function markWreck(f)
     end
     r.broken=true
     r.root.Name=r.kind==1 and "TCK_Wreck" or "TCK_BiplaneWreck"
-    if r.kind==1 then wreckVan(f) else wreckPlane(f) end
+    if r.kind==1 then
+        wreckVan(f)
+        if r.hit2 then r.crushed=true crushVan(f) end
+    else wreckPlane(f) end
 end
 
 -- Keep solid fragments with their owner, even across a skipped cinematic.
@@ -2891,6 +2904,7 @@ local function burst(f)
     f.shards={}
     markWreck(f)
     if f.scene then
+        if f.scene.battle then f.scene.battle:blastAt(f.impact) end
         f.pile=f.scene:pile()
         if f.wreck then f.scene:ignite(f.wreck) end
     end
@@ -3221,7 +3235,7 @@ end
 
 -- Effects run independently of camera ownership, including on observers.
 local function sceneState(audio,ray,slots)
-    local self={fx={},peers={},now=0,fires={}}
+    local self={fx={},peers={},now=0,fires={},road=ray}
     function self:pile()
         if not self.rubble then self.rubble=make("Folder",workspace,{Name="TCK_Fragments"}) end
         return self.rubble
@@ -3378,6 +3392,7 @@ local function impact(f,ui,hit,rig)
         f.wreck=target
         if target==f.slots[2] then f.scene.glide=nil end
         if target.hit then target.hit2=h else target.hit=h end
+        if not f.quad and target.kind==1 then target.hit2=h end
         f.center=target.base.Position+UP*((target.kind==1 and 2.85 or 1.65)*target.scale)
     end
     if target and target.owner then target.pending=f.scene.now+1.4 end
@@ -3863,7 +3878,7 @@ local function networkScene(api,user,scene,audio,tr,label,getState,onHit)
         end
     end
     local function receive(body)
-        if net.closed or type(body)~="string" or #body>220000 then return end
+        if net.closed or type(body)~="string" or #body>600000 then return end
         local packet=http:JSONDecode(body)
         if packet.v~=4 then return end
         if packet.gone then remove(packet.gone) return end
@@ -3986,7 +4001,8 @@ local function networkScene(api,user,scene,audio,tr,label,getState,onHit)
         end
         if self.busy or self.closed then return end
         if self.ws and t-math.max(self.started,self.last)>7 then disconnect(self.ws) end
-        if self.ws and scene.last and scene.last.i~=self.sent and t>=(self.sentAt or 0)+.051 then
+        if self.ws and ((scene.last and scene.last.i~=self.sent) or scene.battle.seq~=self.round)
+            and t>=(self.sentAt or 0)+.051 then
             self.next=t
         end
         if not self.ws and connect and t>=self.retry then
@@ -3997,9 +4013,9 @@ local function networkScene(api,user,scene,audio,tr,label,getState,onHit)
             end)
         elseif t>=self.next and (self.ws or post) then
             local data=payload(false)
-            if not data then self.next=t+.12 return end
+            if not data then self.next=t+.075 return end
             if self.ws then
-                self.sent,self.sentAt=scene.last and scene.last.i,t
+                self.sent,self.sentAt,self.round=scene.last and scene.last.i,t,scene.battle.seq
                 local moving=scene.glide or scene.chute or scene.moving
                 self.next=t+(moving and .064 or .23)
                 if not pcall(function() self.ws:Send(data) end) then disconnect(self.ws) end
@@ -4092,15 +4108,39 @@ local function weapon(kind)
     for _,q in ipairs(sides) do
         box("Glove",olive,q*.082,-.166,q>0 and .34 or -.734,.211,.184,.236)
     end
-    return {root=root,body=body,mag=mag,kind=kind}
+    local g={root=root,body=body,mag=mag,kind=kind}
+    if kind==1 then
+        -- A separate foreground rig keeps sleeves out of the third-person model.
+        g.arms=unit("First person",root)
+        for _,q in ipairs(sides) do
+            local palm=V(.082*q,-.19,q>0 and .34 or -.734)
+            local wrist=palm+V(q*.06,-.07,.15)
+            local elbow=V(q*.63,-.69,1.08)
+            rod(g.arms,"Sleeve",olive,wrist,elbow,.31,.32)
+            rod(g.arms,"Cuff",dark,wrist,wrist:Lerp(elbow,.24),.32,.33)
+            for i=0,3 do
+                piece(g.arms,"Glove",dark,CF(palm+V(-.065*q,-.037*i,.052-i*.046)),V(.16,.047,.048))
+            end
+        end
+        g.bolt=body:FindFirstChild("Bolt")
+    end
+    return g
 end
-local function weaponPose(g,frame,reload,kick)
+local function weaponPose(g,frame,reload,kick,close)
     local arc=math.sin(reload*pi)
-    local at=frame*CF(0,-arc*.12,kick*.18)*A(kick*.087-arc*.23,0,-arc*.54)
+    local pivot=CF(0,-.245,g.kind==1 and .322 or -.17)
+    local at=frame*pivot*CF(0,0,close and kick*.135 or 0)*A(kick*.077-arc*.23,0,-arc*.54)*pivot:Inverse()
+    if g.arms then
+        if close then
+            if not g.arms.Parent then g.arms.Parent=g.root end
+            g.arms:PivotTo(at)
+        elseif g.arms.Parent then g.arms.Parent=nil end
+    end
     g.body:PivotTo(at)
+    if g.bolt then g.bolt.CFrame=at*CF(.158,.061,-.099+.31*kick+.22*math.max(0,1-abs(reload-.84)*12)) end
     g.mag:PivotTo(at*CF(-.276*arc,-arc*.64,g.kind==1 and 0 or -arc*1.1)*A(.42*arc,0,.21*arc))
 end
-local function turret(base)
+local function turret(base,auto)
     local root=unit("TCK_Turret",workspace)
     local head=unit("Twin mount",root)
     tube(root,"Column",olive,base*CF(0,1.41,0)*A(pi/2,0,0),2.82,.462)
@@ -4123,11 +4163,34 @@ local function turret(base)
         for i=0,4 do tube(head,"Belt",brass,CF(x+q*i*.11,.451,.04),.482,.099) end
     end
     head:PivotTo(base*CF(0,3,0))
-    return {base=base,head=head,root=root}
+    local r={base=base,head=head,root=root,scale=1,dir=base.LookVector,
+        boxes={{V(0,1.4,0),V(.5,1.4,.5)},{V(0,3,0),V(1.45,.64,1.1)}}}
+    if auto then
+        root.Name="TCK_Radar"
+        r.radar=unit("Scanner",root)
+        rod(root,"Mast",olive,base*V(0,0,2.4),base*V(0,5.25,2.4),.15,.15)
+        piece(r.radar,"Antenna",olive,CF(),V(2.1,.84,.21),metal)
+        for i=-4,4 do
+            piece(r.radar,"Array",steel,CF(i*.224,0,-.126),V(.13,.74,.07),metal)
+        end
+        r.lamp=piece(r.radar,"Tracking",mint,CF(0,.49,0),V(.14,.14,.14),neon)
+        r.radar:PivotTo(base*CF(0,5.3,2.4))
+        r.boxes[3]={V(0,4.9,2.4),V(1,.87,.58)}
+    else
+        r.seat=unit("Operator",root)
+        piece(r.seat,"Seat",olive,CF(0,1.63,2.1),V(1.75,.24,1.48),metal)
+        piece(r.seat,"Cushion",black,CF(0,1.8,2.1),V(1.54,.18,1.36))
+        piece(r.seat,"Backrest",olive,CF(0,2.18,2.82),V(1.58,1.02,.14),metal)
+        rod(r.seat,"Bracket",steel,V(0,1.26,0),V(0,1.55,2.24),.32,.19)
+        r.seat:PivotTo(base)
+    end
+    return r
+
 end
 local function pitbike()
     local root=unit("TCK_Pitbike",workspace)
     local body=unit("Enduro",root)
+    local fork=unit("Steering",root)
     local wheels={}
     for _,q in ipairs(sides) do
         local w=unit("Wheel",root)
@@ -4142,11 +4205,11 @@ local function pitbike()
                 piece(w,"Spoke",steel,a*CF(j*.197,.39,0),V(.021,.444,.03),metal)
             end
         end
-        rod(body,"Fork",chrome,V(.256*q,.86,-1.66),V(.256*q,2.6,-1.09),.125,.129)
+        rod(fork,"Fork",chrome,V(.256*q,.86,-1.66),V(.256*q,2.6,-1.09),.125,.129)
         rod(body,"Swingarm",olive,V(.255*q,.86,1.66),V(.255*q,1.246,-.613),.145,.192)
         rod(body,"Down tube",olive,V(.251*q,1.064,.54),V(.251*q,2.226,-.937),.115,.123)
-        rod(body,"Bar",steel,V(0,2.63,-1.09),V(q*.868,2.838,-.866),.093,.093)
-        piece(body,"Grip",black,CF(q*.864,2.84,-.873),V(.33,.125,.129))
+        rod(fork,"Bar",steel,V(0,2.63,-1.09),V(q*.868,2.838,-.866),.093,.093)
+        piece(fork,"Grip",black,CF(q*.864,2.84,-.873),V(.33,.125,.129))
         piece(body,"Peg",steel,CF(q*.46,1.15,.237),V(.348,.135,.302),metal)
         piece(body,"Saddlebag",olive,CF(q*.393,1.975,1.094),V(.29,.57,.829))
         piece(body,"Buckle",black,CF(q*.55,1.98,1.11),V(.034,.536,.081))
@@ -4155,19 +4218,30 @@ local function pitbike()
     tube(body,"Pipe",dark,CF(.32,1.83,1.38)*A(-.21,0,0),1.225,.205)
     piece(body,"Tank",olive,CF(0,2.13,-.51)*A(.19,0,0),V(.728,.71,1.31),metal)
     piece(body,"Saddle",black,CF(0,2.26,.775),V(.629,.193,1.656))
-    piece(body,"Front fender",olive,CF(0,1.981,-1.66),V(.499,.121,1.401))
-    piece(body,"Plate",khaki,CF(0,2.353,-1.318)*A(.31,0,0),V(.634,.649,.113))
-    tube(body,"Headlight",bulb,CF(0,2.35,-1.41),.157,.399).Material=neon
+    piece(fork,"Front fender",olive,CF(0,1.981,-1.66),V(.499,.121,1.401))
+    piece(fork,"Plate",khaki,CF(0,2.353,-1.318)*A(.31,0,0),V(.634,.649,.113))
+    tube(fork,"Headlight",bulb,CF(0,2.35,-1.41),.157,.399).Material=neon
     piece(body,"Stop",red,CF(0,2.18,1.632),V(.386,.117,.103),neon)
-    return {root=root,body=body,wheels=wheels,spin=0}
+    for _,q in ipairs(sides) do
+        rod(fork,"Lever",chrome,V(.78*q,2.85,-.95),V(1.02*q,2.82,-1.03),.028,.04)
+        piece(body,"Side plate",khaki,CF(.34*q,2.02,.31)*A(0,0,.1*q),V(.09,.46,.74))
+    end
+    return {root=root,body=body,wheels=wheels,fork=fork,spin=0,scale=1,
+        boxes={{V(0,1.81,0),V(.53,.69,1.55)},{V(0,2.74,-1),V(1,.17,.26)},
+            {V(0,.86,-1.66),V(.26,.86,.86)},{V(0,.86,1.66),V(.26,.86,.86)}}}
 end
-local function bikePose(b,frame)
+local function bikePose(b,frame,turn)
     if b.prev then
         b.spin=(b.spin-(frame.Position-b.prev):Dot(frame.LookVector)/.86)%(2*pi)
     end
-    b.prev=frame.Position
+    b.prev,b.base,b.turn=frame.Position,frame,turn or 0
+    local pivot=CF(0,.86,-1.66)
+    local steering=frame*pivot*A(0,b.turn,0)*pivot:Inverse()
     b.body:PivotTo(frame)
-    for q,w in pairs(b.wheels) do w:PivotTo(frame*CF(0,.86,1.66*q)*A(b.spin,0,0)) end
+    b.fork:PivotTo(steering)
+    for q,w in pairs(b.wheels) do
+        w:PivotTo((q<0 and steering or frame)*CF(0,.86,1.66*q)*A(b.spin,0,0))
+    end
 end
 
 -- Stable indices let late arrivals rebuild just the missing sections.
@@ -4186,57 +4260,87 @@ local function structure(k,base,id)
     end
     if house then
         local stone={rgb(179,165,144),rgb(167,152,133),rgb(194,181,160)}
+        local timber=rgb(115,74,45)
+        -- 33 x 27, two 9-stud storeys. All rooms have a 4+ stud passage.
         for row=1,6 do
-            local y=(row-.5)*3
+            local y=(row-.5)*3+.27
             for _,q in ipairs(sides) do
-                for i=-4,4 do
-                    local window=(row==2 or row==5) and (abs(i)==2 or i==0)
-                    local door=q==1 and row<=2 and i==0
-                    if not door then
+                for i=-5,5 do
+                    local window=(row==2 or row==5) and (abs(i)==3 or i==0)
+                    if not (q==1 and row<=2 and i==0) then
                         local p=panel(window and "Window" or "Brick",window and sky or stone[(row+abs(i))%3+1],
-                            i*3,y,q*10.5,2.98,2.98,.59,window and material.Glass)
+                            i*3,y,q*12.91,2.995,2.995,1.18,window and material.Glass)
                         if window then p.Transparency=.52 end
                     end
                 end
-                for i=-3,3 do
+                for i=-4,4 do
                     local window=(row==2 or row==5) and abs(i)==2
                     local p=panel(window and "Window" or "Brick",window and sky or stone[(row+i+3)%3+1],
-                        q*13.2,y,i*3,.59,2.98,2.98,window and material.Glass)
+                        q*15.91,y,i*2.74,1.18,2.995,2.73,window and material.Glass)
                     if window then p.Transparency=.52 end
                 end
             end
         end
-        for level=1,2 do
-            for x=-2,2 do
-                for z=-2,2 do
-                    if level==2 or x~=2 or z>0 then
-                        panel(level==2 and "Roof" or "Slab",level==2 and steel or rgb(116,109,99),
-                            x*5.4,9*level,z*4.2,5.394,.427,4.194)
+        -- Stairwell on the right, with a landing at the far end.
+        for level=0,2 do
+            for x=0,7 do
+                for z=0,6 do
+                    if level~=1 or x<6 or z==0 or z==6 then
+                        panel(level==0 and "Floor" or level==2 and "Roof" or "Slab",
+                            level==2 and steel or rgb(126+(x+z)%2*5,112,96),
+                            (x-3.5)*4.125,level*9+.04,(z-3)*27/7,4.123,.46,27/7-.003)
                     end
                 end
             end
         end
-        for i=1,12 do panel("Step",steel,10.48,.76*i,7.3-i*1.35,4,.34,1.39) end
-        for _,q in ipairs(sides) do
-            for i=-4,4 do
-                panel("Coping",dark,i*3,18.48,10.5*q,2.99,.64,.65)
-                panel("Lintel",rgb(123,97,68),i*3,9.02,10.83*q,2.99,.55,.16)
+        for i=1,15 do panel("Step",steel,11.94,.27+.6*i-.17,9.3-i*1.22,5.03,.34,1.24) end
+        for floor=0,1 do
+            for row=1,3 do
+                local y=floor*9+.27+(row-.5)*3
+                for _,q in ipairs(sides) do
+                    for i=-4,4 do
+                        if row==3 or (i~=-3 and i~=-2 and i~=2 and i~=3) then
+                            panel("Partition",stone[2+floor],q*5.25,y,i*2.73,1.18,2.99,2.72)
+                        end
+                    end
+                end
+                for i=0,3 do
+                    panel("Partition",stone[1],-14.14+i*2.38,y,0,2.37,2.99,1.18)
+                end
             end
+        end
+        for _,q in ipairs(sides) do
+            for i=-5,5 do
+                panel("Coping",dark,i*3,18.64,12.9*q,2.99,.64,1.2)
+                panel("Lintel",timber,i*3,9.02,13.55*q,2.99,.55,.16)
+            end
+        end
+        for _,q in ipairs(sides) do
+            for i=-4,4 do panel("Coping",dark,15.92*q,18.64,i*2.74,1.18,.64,2.73) end
+            for _,y in ipairs({3.22,12.22}) do
+                for _,x in ipairs({-9,9}) do
+                    panel("Sill",steel,x,y,13.61*q,3.16,.19,.4)
+                end
+            end
+        end
+        for i=1,5 do
+            panel("Guardrail",dark,8.32,9.96,(i-3)*3.85,.17,1.41,3.84,metal)
         end
         panel("Duct",steel,-6,19.1,-3,3.8,1.9,3.7)
         for i=1,5 do panel("Louvre",black,-6,18.47+i*.26,-1.13,3.32,.093,.09) end
+        r.hinge=base*CF(-1.5,3.27,12.91)
+        panel("Door",timber,0,3.27,12.91,2.98,5.98,.24,material.Wood)
+        r.door=#r.parts
+        r.handle=piece(root,"Latch",brass,base*CF(1.14,3.18,12.91),V(.18,.18,.55),metal)
     else
         local span=5/.28
         for _,q in ipairs(sides) do
-            for _,j in ipairs(sides) do
-                panel("Pole",olive,q*span/2,4.5,j*span/2,.165,9,.165,metal)
-            end
-            panel("Edge",khaki,q*span/2,9,0,.123,.114,span,metal)
-            panel("Edge",khaki,0,9,q*span/2,span,.114,.123,metal)
+            panel("Pole",olive,q*span/2,span/2,0,.18,span,.18,metal)
+            panel("Edge",khaki,0,(1+q)*span/2,0,span,.13,.14,metal)
         end
-        for i=-12,12 do
-            panel("Weave",olive,i*span/24,9,0,.052,.054,span,metal)
-            panel("Weave",olive,0,9.04,i*span/24,span,.054,.052,metal)
+        for i=1,23 do
+            panel("Weave",olive,(i/24-.5)*span,span/2,0,.065,span,.066,metal)
+            panel("Weave",olive,0,i*span/24,.04,span,.066,.065,metal)
         end
     end
     return r
@@ -4246,6 +4350,7 @@ local function breakSections(r,pattern,scene,instant)
         if not r.lost[i] and pattern:sub(i,i)=="1" then
             r.lost[i]=true
             part.CanCollide=false
+            part.CanQuery=false
             r.boxes[i][3]=true
             if instant then
                 part.CFrame=r.base*CF(r.boxes[i][1].X,.21,r.boxes[i][1].Z)*A(1.45,i,0)
@@ -4258,19 +4363,23 @@ local function breakSections(r,pattern,scene,instant)
     end
     r.cut=pattern
 end
-local function fracture(r,p,scene)
+local function fracture(r,p,scene,light)
+    local power=light and .5 or 1
+    local localHit=r.base:PointToObjectSpace(p)
     local flags={}
     for i,part in ipairs(r.parts) do
-        local d=(part.Position-p).Magnitude
-        local gone=r.lost[i] or d<5.4 or (r.slot=="net" and r.boxes[i][2].Magnitude>6 and
-            math.abs((part.Position-p):Dot((part.Size.X>part.Size.Z and r.base.LookVector or r.base.RightVector)))<2.6)
+        local box=r.boxes[i]
+        local d=localHit-box[1]
+        local h=box[2]
+        local nearest=V(math.max(abs(d.X)-h.X,0),math.max(abs(d.Y)-h.Y,0),math.max(abs(d.Z)-h.Z,0))
+        local gone=r.lost[i] or nearest.Magnitude<(r.slot=="net" and 2.6 or 5.4)*power
         flags[i]=gone and "1" or "0"
     end
     -- Lose upper panels when their immediate supports have been blown away.
     if r.slot=="house" then
         for i,box in ipairs(r.boxes) do
             local a=box[1]
-            if flags[i]=="0" and a.Y>3 and (r.parts[i].Position-p).Magnitude<10 then
+            if flags[i]=="0" and a.Y>3 and (r.parts[i].Position-p).Magnitude<10*power then
                 local support=false
                 for j,b in ipairs(r.boxes) do
                     local delta=a-b[1]
@@ -4287,11 +4396,11 @@ end
 
 -- Animate shoulder and hip offsets on the rendered rig, restoring each joint
 -- when the stance changes or an avatar leaves the shared scene.
-local function stance(p,char,w,bike,dt,reload,kick)
+local function stance(p,char,w,bike,dt,reload,kick,root,mounted)
     local mode=char and (bike or w>0)
     if p.joints and (not mode or p.rider~=char) then
         for joint,rest in pairs(p.joints) do
-            if joint.Parent then joint.C0=rest end
+            if joint.Parent then joint.C0=rest joint.Transform=CFrame.identity end
         end
         p.joints,p.rider=nil,nil
     end
@@ -4323,8 +4432,11 @@ local function stance(p,char,w,bike,dt,reload,kick)
                 roll=bike and (left and -.31 or .31) or 0
             elseif n:find("Knee") then pitch=bike and -1.26 or 0
             elseif bike then pitch=-.24+tilt*.3 lift=math.sin(tilt)*1.24 end
+            if bike or n:find("Shoulder") or n:find("Elbow") then joint.Transform=CFrame.identity end
             local at=CF(rest.Position+UP*lift)*A(pitch,yaw,roll)*rest.Rotation
-            joint.C0=joint.C0:Lerp(at,1-math.exp(-dt*17))
+            if mounted and (n=="RootJoint" or n=="Root") then
+                joint.C0=root.CFrame:ToObjectSpace(mounted)*at
+            else joint.C0=joint.C0:Lerp(at,1-math.exp(-dt*17)) end
         end
     end
 end
@@ -4332,7 +4444,7 @@ end
 local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,ground,filters,current,leave)
     local uid=tostring(user.UserId)
     local function id() return math.random(1,1000000000) end
-    local b={w=0,ammo=30,next=0,kick=0,fire=false,hits={},seq=0,life=id(),untilTime=0,fx={},spin=0}
+    local b={items={},order={},w=0,ammo=30,next=0,kick=0,fire=false,hits={},seq=0,life=id(),untilTime=0,fx={},spin=0}
     local function drop(t,k)
         if t[k] then dispose(t[k]) t[k]=nil end
     end
@@ -4354,6 +4466,98 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
     local function info(ru,en)
         api:Notify(tr(ru,en),"info")
     end
+    -- IDs are scoped to one owner. Only the local order is editable.
+    local function create(kind,at,i)
+        local r
+        if kind=="bike" then r=pitbike() bikePose(r,at)
+        elseif kind=="gun" or kind=="auto" then r=turret(at,kind=="auto")
+        else r=structure(kind,at,i) end
+        r.id,r.slot=i,kind
+        return r
+    end
+    local function leaf(r,dt)
+        if not r.door then return end
+        if r.lost[r.door] then r.handle.Transparency=1 return end
+        local goal=r.open and 1 or 0
+        if r.fraction==goal then return end
+        local t=dt and (r.fraction or 0) or goal
+        t=t+clamp(goal-t,-(dt or 0)*3.3,(dt or 0)*3.3)
+        r.fraction=t
+        local at=r.hinge*A(0,pi*.5*t,0)*CF(1.5,0,0)
+        r.parts[r.door].CFrame=at
+        r.handle.CFrame=at*CF(1.14,-.09,0)
+        local box=r.boxes[r.door]
+        box[1]=r.base:PointToObjectSpace(at.Position)
+        box[2]=t>.5 and V(.12,2.99,1.49) or V(1.49,2.99,.12)
+    end
+    function b:toggle(r)
+        r.open=not r.open
+        audio:one("door",.7,r.open and 1.15 or .92)
+    end
+    local function countLabel(kind)
+        local entry=b.counters and b.counters[kind]
+        if not entry then return end
+        local n=0
+        for _,r in ipairs(b.order) do if r.slot==kind then n=n+1 end end
+        entry.button.Text=entry.title.."   "..n.."/10"
+        entry.button.TextColor3=n==10 and amber or ink
+    end
+    function b:erase(r)
+        if not r or self.items[r.id]~=r then return end
+        if r==self.rideItem then self:dismount() end
+        if r==self.stationItem then self:off() end
+        self.items[r.id]=nil
+        for i,v in ipairs(self.order) do
+            if v==r then table.remove(self.order,i) break end
+        end
+        dispose(r)
+        countLabel(r.slot)
+    end
+    function b:cancelBuild()
+        if self.preview then dispose(self.preview) self.preview=nil end
+        self.build=nil
+        if self.buildUI then self.buildUI.Visible=false end
+    end
+    function b:clearItems()
+        self:cancelBuild()
+        for i=#self.order,1,-1 do self:erase(self.order[i]) end
+    end
+    local function spawnItem(k,at)
+        local first,n=nil,0
+        for _,r in ipairs(b.order) do
+            if r.slot==k then first,n=first or r,n+1 end
+        end
+        local i=id()
+        while b.items[i] do i=id() end
+        local r=create(k,at,i)
+        if n>=10 then b:erase(first) end
+        b.items[i]=r
+        b.order[#b.order+1]=r
+        countLabel(k)
+        audio:one("latch",.8,.93)
+        return r
+    end
+    local function ruin(r)
+        if r.broken then return end
+        r.broken=true
+        if r==b.rideItem then b:dismount() end
+        if r==b.stationItem then b:off() end
+        r.root.Name="TCK_Scrap"
+        for _,part in ipairs(r.root:GetDescendants()) do
+            if part:IsA("BasePart") then
+                local p=r.base:PointToObjectSpace(part.Position)
+                part.Color=dark
+                part.Material=metal
+                part.CFrame=r.base*CF(p.X+p.Y*.33,.12+p.Y*.18,p.Z)*A(p.Z,.32,p.X)*r.base:ToObjectSpace(part.CFrame).Rotation
+            end
+        end
+        r.boxes={{V(.5,.52,0),V(1.6,.65,2.5)}}
+    end
+    function b:blastAt(p)
+        for _,r in ipairs(self.order) do
+            if not r.parts and not r.broken and (r.base.Position+UP*1.7-p).Magnitude<=8 then ruin(r) end
+        end
+    end
     local function restore()
         local cam=b.camera
         if cam and cam.Parent then cam.FieldOfView=b.fov end
@@ -4366,27 +4570,67 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
     function b:off()
         restore()
         drop(self,"held")
-        self.w,self.fire,self.reload,self.volley,self.kick,self.aimKey=0,false,nil,nil,0,nil
-        if self.station then
-            local r=self.station
-            if r.root.Parent then r.root.Anchored=r.anchor end
-            self.station=nil
+        self.w,self.fire,self.reload,self.ads,self.kick,self.aimKey=0,false,nil,0,0,nil
+        if self.tool and user.Character and self.tool.Parent==user.Character then
+            self.tool.Parent=user:FindFirstChildOfClass("Backpack")
         end
+        if self.station then
+            local g=self.stationItem
+            g.head:PivotTo(g.base*CF(0,3,0))
+            g.seat:PivotTo(g.base)
+            self:releaseSeat(self.station)
+            self.station,self.stationItem=nil,nil
+        end
+    end
+    function b:releaseSeat(m)
+        local hum,root=m.hum,m.root
+        if hum.Parent then
+            hum.Sit=false
+            hum.AutoRotate=m.auto
+            if hum.WalkSpeed==0 then hum.WalkSpeed=m.speed end
+            hum:Move(ZERO,false)
+        end
+        if root.Parent then
+            root.Anchored=m.anchor
+            root.AssemblyLinearVelocity=ZERO
+            root.AssemblyAngularVelocity=ZERO
+            local at=m.flat
+            for _,side in ipairs(sides) do
+                local exit=at*V(side*3.4,4,0)
+                local floor=ground(exit,8)
+                if floor and floor.Normal.Y>.7 and not workspace:Raycast(root.Position,exit-root.Position,b.ray) then
+                    root.CFrame=CF(floor.Position+UP*m.foot)*at.Rotation
+                    break
+                end
+            end
+        end
+        stance(self,nil)
     end
     function b:dismount()
         local m=self.ride
         if not m then return end
-        if m.hum.Parent then
-            if m.hum.WalkSpeed==m.boost then m.hum.WalkSpeed=m.speed end
-            m.hum.AutoRotate=m.auto
-            m.hum:Move(ZERO,false)
-        end
-        self.ride=nil
-        drop(self,"bike")
+        bikePose(self.rideItem,m.flat,0)
+        self:releaseSeat(m)
+        self.ride,self.rideItem,self.stunt=nil,nil,false
+        audio:parkBike()
+    end
+    local function sit(r,char,hum,root)
+        filters(char)
+        local look=r.base.LookVector
+        local m={hum=hum,root=root,anchor=root.Anchored,auto=hum.AutoRotate,speed=hum.WalkSpeed,
+            foot=height(hum,root,char),yaw=math.atan2(-look.X,-look.Z),tilt=0,roll=0,
+            frame=r.base,flat=r.base,velocity=0,turn=0}
+        hum.WalkSpeed,hum.AutoRotate,hum.Sit=0,false,true
+        hum:Move(ZERO,false)
+        root.Anchored=true
+        root.AssemblyLinearVelocity=ZERO
+        root.AssemblyAngularVelocity=ZERO
+        return m
     end
     local hide,show=visibility()
     function b:reset(full)
         stance(self,nil)
+        self:cancelBuild()
         self:off()
         self:dismount()
         self.dead=nil
@@ -4396,7 +4640,7 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         self.stunt=false
         scene.slide=false
         if full then
-            for _,k in ipairs({"house","net","gun"}) do drop(self,k) end
+            self:clearItems()
             for _,e in ipairs(self.fx) do if e.part then e.part:Destroy() end end
             self.fx={}
             self.hits={}
@@ -4404,6 +4648,7 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
     end
     local function down()
         if b.dead then return end
+        b:cancelBuild()
         b:off()
         b:dismount()
         leave()
@@ -4415,19 +4660,37 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
     function b:equip(kind)
         if self.w==kind then self:off() return end
         if self.dead or current() or remote.flight or remote.open or scene.chute then return end
+        self:cancelBuild()
         self:off()
         local char,hum,root=avatar()
+        if self.ride then char,hum,root=user.Character,self.ride.hum,self.ride.root end
         local cam=workspace.CurrentCamera
         if not root or not cam then return end
         if kind==3 then
-            if not self.gun or self.ride then return end
-            if (root.Position-self.gun.base.Position).Magnitude>9 then
-                info("Подойди к зенитке.","Move closer to the turret.") return
-            end
-            self.station={root=root,anchor=root.Anchored}
-            root.Anchored=true
+            local r=self.stationItem
+            if not r or r.broken or self.ride or (root.Position-r.base.Position).Magnitude>9 then return end
+            self.station=sit(r,char,hum,root)
         else
             self.held=weapon(kind)
+            if kind==1 then
+                -- Some hosts expose no Backpack. The same grip and inputs work without it.
+                pcall(function()
+                    local bag=user:FindFirstChildOfClass("Backpack")
+                    if not bag then return end
+                    if not self.tool or not self.tool.Parent then
+                        self.tool=make("Tool",bag,{Name="АК",ToolTip="AXAHUB • АК",RequiresHandle=false,CanBeDropped=false})
+                        local tool=self.tool
+                        api:Connect(tool.Unequipped,function()
+                            if self.tool==tool and self.w==1 and tool.Parent~=user.Character then self:off() end
+                        end)
+                        api:Connect(tool.Equipped,function()
+                            if self.tool==tool and self.w~=1 then self:equip(1) end
+                        end)
+                    end
+                    self.w=1
+                    self.tool.Parent=char
+                end)
+            end
         end
         self.camera,self.fov,self.oldMode=cam,cam.FieldOfView,user.CameraMode
         if hum.CameraOffset then
@@ -4439,60 +4702,102 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         audio:one("latch",.8,1.1)
     end
     function b:place(k)
-        if k=="gun" and self.station then self:off() return end
         if self.dead or current() or remote.flight or remote.open or self.ride or self.station or scene.chute then return end
         local char,hum,root=avatar()
         if not root or hum.FloorMaterial==material.Air then
             info("Сначала встань на землю.","Stand on the ground first.") return
         end
+        self:off()
+        self:cancelBuild()
         filters(char)
         local look=root.CFrame.LookVector
-        local yaw=A(0,math.atan2(-look.X,-look.Z),0)
-        local dist=k=="house" and 21 or k=="gun" and 3.2 or 0
-        local hit=ground(root.Position+yaw.LookVector*dist+UP*2,22)
-        if not hit or hit.Normal.Y<.8 then info("Нужна ровная площадка.","Find level ground.") return end
-        local at=CF(hit.Position)*yaw
-        drop(self,k)
-        if k=="gun" then
-            self.gun=turret(at)
-            self:equip(3)
-        elseif k=="bike" then
-            self.bike=pitbike()
-            bikePose(self.bike,at)
-            self.ride={hum=hum,root=root,speed=hum.WalkSpeed,boost=math.max(hum.WalkSpeed,61),
-                auto=hum.AutoRotate,yaw=math.atan2(-look.X,-look.Z),tilt=0,roll=0,frame=at}
-            hum.WalkSpeed=self.ride.boost
-            hum.AutoRotate=false
-            audio:one("ignition",.84,1.4)
-        else self[k]=structure(k,at,id()) end
-        audio:one("latch",.85,.86)
+        local angle=math.atan2(-look.X,-look.Z)
+        if k=="net" then
+            self.build={angle=angle}
+            self.preview=structure("net",CF(),0)
+            for _,p in ipairs(self.preview.parts) do p.Transparency=.37 p.Material=neon end
+            if self.buildUI then self.buildUI.Visible=true end
+            if api.SetMenuVisibleInstant then api:SetMenuVisibleInstant(false) end
+            return
+        end
+        local yaw=A(0,angle,0)
+        local dist=k=="house" and 23 or k=="bike" and 4.5 or 5.7
+        -- Prefer an unoccupied position within reach of E, also for repeat spawns.
+        local width=k=="bike" and 1.12 or 1.94
+        local function clear(at)
+            if k=="house" then return true end
+            local function available(p)
+                for _,obj in pairs(p.items or {}) do
+                    if not obj.parts and (obj.base.Position-at).Magnitude<width+(obj.slot=="bike" and 1.12 or 1.94) then
+                        return false
+                    end
+                end
+                return true
+            end
+            if not available(self) then return false end
+            for _,p in pairs(scene.peers) do if not available(p) then return false end end
+            return true
+        end
+        for _,x in ipairs({0,-4,4}) do
+            local pos=root.Position+yaw.LookVector*dist+yaw.RightVector*x
+            local hit=ground(pos+UP*2,22)
+            if hit and hit.Normal.Y>=.85 and clear(hit.Position) and
+                (k=="house" or not workspace:Raycast(root.Position,pos-root.Position,self.road)) then
+                spawnItem(k,CF(hit.Position)*yaw)
+                return
+            end
+        end
+        info("Нужно свободное место на ровной земле.","Find a clear, level area.")
     end
     local function ride(dt,m)
         local root=m.root
-        if away(root) or not m.hum.Parent or m.hum.Health<=0 or m.hum.Sit then b:dismount() return end
+        if away(root) or not m.hum.Parent or m.hum.Health<=0 then b:dismount() return end
         local function key(k) return input:IsKeyDown(k) and 1 or 0 end
         local K=Enum.KeyCode
         local gas,turn=key(K.W)-key(K.S),key(K.A)-key(K.D)
-        if input:GetFocusedTextBox() or remote.inMenu or remote.unfocused then gas,turn=0,0 end
         if input.TouchEnabled and not input.KeyboardEnabled and m.hum.MoveDirection.Magnitude>.15 then
             local dir=m.hum.MoveDirection
             local diff=math.atan2(-dir.X,-dir.Z)-m.yaw
             turn=clamp(math.atan2(math.sin(diff),math.cos(diff))*2,-1,1)
             gas=dir.Magnitude
         end
-        m.yaw=m.yaw+turn*dt*2.7
-        local yaw=A(0,m.yaw,0)
-        m.hum:Move(yaw.LookVector*gas,false)
-        local foot=height(m.hum,root,user.Character)
-        local floor=ground(root.Position,foot+1.1)
-        local at=floor and floor.Position or root.Position-UP*foot
-        local wheelie=b.stunt or key(K.LeftShift)==1
-        m.tilt=damp(m.tilt,wheelie and gas>0 and .84 or 0,6,dt)
-        m.roll=damp(m.roll,turn*abs(gas)*.43,8,dt)
-        local pivot=CF(at)*yaw*CF(0,.86,1.66)
-        m.frame=pivot*A(m.tilt,0,m.roll)*CF(0,-.86,-1.66)
-        root.CFrame=CF(root.Position)*yaw
-        bikePose(b.bike,m.frame)
+        if input:GetFocusedTextBox() or remote.inMenu or remote.unfocused or (remote.menu and remote.menu.Visible) then gas,turn=0,0 end
+        m.hum.Sit=true
+        m.hum.Jump=false
+        local remaining=dt
+        while remaining>.00001 do
+            local step=math.min(remaining,1/60)
+            remaining=remaining-step
+            local speed=m.velocity
+            local goal=gas*(gas<0 and 13 or 61)
+            local rate=gas==0 and 15 or gas*speed<0 and 62 or 32
+            speed=speed+clamp(goal-speed,-rate*step,rate*step)
+            m.turn=damp(m.turn,turn*.56/(1+(speed/26)^2),10,step)
+            local ds=speed*step
+            local angle=m.yaw+ds*math.tan(m.turn)/3.32
+            local forward=A(0,angle,0).LookVector
+            local p=m.flat.Position+forward*ds
+            local floor=ground(p+UP*2.15,4.35)
+            local block
+            if abs(ds)>.00001 then
+                local sign=ds>0 and 1 or -1
+                block=workspace:Blockcast(m.flat*CF(0,1.93,-sign*1.95),V(1.43,2.52,.38),
+                    forward*(ds+sign*.45),b.road)
+            end
+            if floor and floor.Normal.Y>.67 and abs(floor.Position.Y-m.flat.Position.Y)<1.12
+                and not (block and abs(block.Normal.Y)<.65) then
+                m.yaw,m.velocity=angle,speed
+                local along=forward-floor.Normal*forward:Dot(floor.Normal)
+                m.flat=CFrame.lookAt(floor.Position,floor.Position+along,floor.Normal)
+            else m.velocity=0 end
+        end
+        local wheelie=(b.stunt or key(K.LeftShift)==1) and gas>0 and m.velocity>7
+        m.tilt=damp(m.tilt,wheelie and .76 or 0,6,dt)
+        m.roll=damp(m.roll,turn*clamp(abs(m.velocity)/36,0,1)*.39,8,dt)
+        m.frame=m.flat*CF(0,.86,1.66)*A(m.tilt,0,m.roll)*CF(0,-.86,-1.66)
+        root.CFrame=m.frame*CF(0,3.39,.58)
+        bikePose(b.rideItem,m.frame,m.turn)
+        audio:motor(m.velocity,gas,dt)
     end
     local function animate(e)
         e.age=0
@@ -4557,34 +4862,41 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         animate({part=flash,life=.075})
         audio:one(k==2 and "launch" or "impact",k==3 and .6 or .43,k==1 and 1.86 or 1.27,0,.19)
     end
+    b.road=scene.road
     b.ray=RaycastParams.new()
     b.ray.FilterType=Enum.RaycastFilterType.Exclude
-    local function rayObjects(from,to,hit,drone,extra)
+    local function rayObjects(from,to,hit,drone,extra,selecting)
         local d=to-from
         if d.Magnitude<.001 then return hit end
         local limit=hit and math.min(1.00001,(hit.Position-from).Magnitude/d.Magnitude) or 1.00001
         local dir=d.Unit
         local a=CFrame.lookAt(from,to)
         local function test(r,slot,owner)
-            if not r then return end
+            if not r or (not selecting and not drone and (r==b.rideItem or r==b.stationItem)) then return end
             local offset=r.base.Position-from
             local near=from+dir*clamp(offset:Dot(dir),0,d.Magnitude)
-            if (near-r.base.Position).Magnitude>31+extra then return end
-            local obj,t=sweepVan(r,a,a+d,V(1,1,1)*extra,limit+.00001)
+            if (near-r.base.Position).Magnitude>34+extra then return end
+            local shape=r
+            if selecting and slot=="net" then
+                local half=2.5/.28
+                shape={base=r.base,scale=1,boxes={{V(0,half,0),V(half,half,.09)}}}
+            end
+            local obj,t=sweepVan(shape,a,a+d,V(1,1,1)*extra,limit+.00001)
             if obj and t<=limit+.00001 then
                 limit=t
                 hit={Position=obj.Position,Normal=obj.Normal,item=r,slot=slot,owner=owner,gen=r.id}
             end
         end
-        local function target(pl,owner,kit)
+        local function target(pl,owner,kit,pose)
             local root=rootOf(pl)
             if not root or not kit or kit.dead then return end
-            local obj={base=root.CFrame,scale=1,id=kit.life,boxes={{ZERO,V(1.18,2.6,.89)}}}
+            local obj={base=pose or root.CFrame,scale=1,id=kit.life,boxes={{ZERO,V(1.18,2.6,.89)}}}
             test(obj,"user",owner)
         end
         local function visit(p,owner)
-            test(p.house,"house",owner)
-            test(p.net,"net",owner)
+            for _,r in pairs(p.items or {}) do
+                if selecting or not r.broken then test(r,r.slot,owner) end
+            end
             if not drone then
                 test(p.v or (p==b and slots[1]),"v",owner)
                 test(p.p or (p==b and slots[2]),"p",owner)
@@ -4596,10 +4908,10 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
             end
         end
         visit(b,uid)
-        if drone and drone.t>.72 then target(user,uid,b) end
+        if drone then target(user,uid,b) end
         for owner,p in pairs(scene.peers) do
             visit(p,owner)
-            target(p.player,owner,p.state.kit)
+            target(p.player,owner,p.state.kit,p.mountPose)
         end
         return hit
     end
@@ -4608,10 +4920,9 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
     function b:identify(part,h)
         if not part then return h end
         local function owner(p,key)
-            for _,slot in ipairs({"house","net"}) do
-                local r=p[slot]
-                if r and part.Parent==r.root then
-                    h.slot,h.owner,h.gen=slot,key,r.id
+            for _,r in pairs(p.items or {}) do
+                if part.Parent==r.root then
+                    h.slot,h.owner,h.gen,h.item=r.slot,key,r.id,r
                     return true
                 end
             end
@@ -4627,7 +4938,6 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         return h
     end
     function b:probe(f,from,to,hit)
-        if hit and hit.slot then return hit end
         return rayObjects(from,to,hit,f,f.quad and .58 or .87)
     end
     local function record(k,a,z,hit)
@@ -4638,21 +4948,44 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         if #b.hits>6 then table.remove(b.hits,1) end
         return s
     end
+    local function airborne(at)
+        local floor=ground(at,2048)
+        return floor and at.Y-floor.Position.Y>10
+    end
     local function apply(s,from)
         if s.u~=uid then return end
         local z=pos(s.z)
-        local r=b[s.s]
-        if s.s=="user" then
+        local r=b.items[s.j]
+        if s.s=="door" then
+            local peer=scene.peers[from]
+            local actor=rootOf(peer and peer.player)
+            if s.k==5 and r and r.door and not r.lost[r.door] and actor and
+                (actor.Position-r.hinge.Position).Magnitude<=11 then b:toggle(r) end
+        elseif s.s=="user" then
             local root=rootOf(user)
-            if s.j==b.life and root and (root.Position-z).Magnitude<7.5 then down() end
+            if s.j==b.life and root and (root.Position-z).Magnitude<7.5 then
+                down()
+                -- Only our own local collision can request a Roblox reset here.
+                if s.k==4 and from==uid and user.Character then
+                    local hum=user.Character:FindFirstChildOfClass("Humanoid")
+                    if hum and hum.Health>0 then pcall(function() hum.Health=0 end) end
+                end
+            end
         elseif s.s=="d" then
             local f=remote.flight
             if f and not f.shot and remote.rig.id==s.j and (f.pos-z).Magnitude<72 then
+                -- A low FPV may have descended since the firing peer sampled it.
+                local peer=scene.peers[from]
+                if s.k==3 and peer and not airborne(f.pos) then
+                    for _,obj in pairs(peer.items or {}) do
+                        if obj.slot=="auto" and (obj.base.Position-pos(s.a)).Magnitude<9 then return end
+                    end
+                end
                 remote:intercept()
             end
         elseif s.s=="house" or s.s=="net" then
-            if r and r.id==s.j and (r.base.Position-z).Magnitude<30 and (s.k==2 or s.k==4) then
-                fracture(r,z,scene)
+            if r and r.slot==s.s and (r.base.Position-z).Magnitude<34 and (s.k==2 or s.k==4) then
+                fracture(r,z,scene,s.k==4 and s.light)
             end
         elseif s.k==2 and (s.s=="v" or s.s=="p") then
             local vehicle=slots[s.s=="v" and 1 or 2]
@@ -4668,7 +5001,101 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
     function b:contact(f,hit)
         if not hit.slot then return end
         local s=record(4,f.pos,hit.Position,hit)
+        if not f.quad then s.light=true end
         apply(s,uid)
+    end
+    local function cursor()
+        local cam=workspace.CurrentCamera
+        if not cam then return end
+        local at=cam.ViewportSize*.5
+        if input.MouseEnabled and input.MouseBehavior~=Enum.MouseBehavior.LockCenter then
+            at=input:GetMouseLocation()
+        end
+        local ray=cam:ViewportPointToRay(at.X,at.Y)
+        return ray.Origin,ray.Direction.Unit
+    end
+    local function pick()
+        local a,d=cursor()
+        if not a then return end
+        local z=a+d*180
+        local h=workspace:Raycast(a,z-a,b.ray)
+        local hit=h and b:identify(h.Instance,{Position=h.Position,Normal=h.Normal}) or nil
+        local target=rayObjects(a,z,hit,nil,.018,true)
+        if target and target.slot then return target end
+    end
+    function b:previewNet()
+        local a,d=cursor()
+        if not a then return end
+        local mode=self.build
+        local h=workspace:Raycast(a,d*120,self.road)
+        local root=rootOf(user)
+        mode.at=nil
+        local preview=self.preview
+        if not h or not root or (root.Position-h.Position).Magnitude>85 then preview.root.Parent=nil return end
+        local at=CF(h.Position)*A(0,mode.angle,0)
+        local ok=h.Normal.Y>.89
+        for _,x in ipairs({-2.5/.28,0,2.5/.28}) do
+            local foot=ground(at*V(x,1,0),2.1)
+            if not foot or foot.Normal.Y<.89 or abs(foot.Position.Y-h.Position.Y)>.42 or
+                (foot.Instance and foot.Instance.Parent and foot.Instance.Parent.Name=="TCK_Blockhouse") then ok=false end
+        end
+        preview.root.Parent=workspace
+        preview.root:PivotTo(at)
+        if mode.valid~=ok then
+            for _,p in ipairs(preview.parts) do p.Color=ok and mint or red end
+            mode.valid=ok
+        end
+        if ok then mode.at=at end
+    end
+    function b:confirm()
+        if not self.build or remote.inMenu or remote.unfocused or (remote.menu and remote.menu.Visible) then return end
+        self:previewNet()
+        if self.build.at then spawnItem("net",self.build.at)
+        else info("Нужна ровная земля под обеими стойками.","Both posts need level ground.") end
+    end
+    function b:nearItem()
+        local root=rootOf(user)
+        if not root or self.dead or self.build or remote.flight or remote.open or current() then return end
+        local best,owner,distance=nil,nil,8.5
+        local function visit(p,key)
+            for _,r in pairs(p.items or {}) do
+                local door=r.door and not r.lost[r.door]
+                if door or (key==uid and not r.broken and (r.slot=="bike" or r.slot=="gun")) then
+                    local point=door and r.hinge.Position or r.base.Position+UP*2
+                    local dist=(root.Position-point).Magnitude
+                    if dist<distance and (not door or dist<7) then
+                        local wall=workspace:Raycast(root.Position,point-root.Position,self.road)
+                        if not wall or (door and wall.Instance.Parent==r.root and (wall.Position-point).Magnitude<3.45) then
+                            best,owner,distance=r,key,dist
+                        end
+                    end
+                end
+            end
+        end
+        visit(self,uid)
+        for key,p in pairs(scene.peers) do visit(p,key) end
+        return best,owner
+    end
+    function b:interact()
+        local r,owner=self:nearItem()
+        if not r then return false end
+        if r.door then
+            if owner==uid then self:toggle(r)
+            else
+                record(5,r.hinge.Position,r.hinge.Position,{slot="door",owner=owner,gen=r.id})
+            end
+        elseif r.slot=="bike" then
+            local char,hum,root=avatar()
+            if not root then return false end
+            self.rideItem=r
+            self.ride=sit(r,char,hum,root)
+            audio:one("ignition",.84,1.4)
+        else
+            self.stationItem=r
+            self:equip(3)
+            if not self.station then self.stationItem=nil end
+        end
+        return true
     end
     local function reload()
         if b.reload or (b.w~=1 and b.w~=2) then return end
@@ -4682,25 +5109,32 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         local k=b.w
         if k==0 or b.reload or scene.now<b.next then return end
         if k==1 and b.ammo<=0 then reload() return end
-        if k==3 then
-            if not b.volley then b.volley=8 end
-            b.volley=b.volley-1
-        end
-        local origin=cam.CFrame.Position
-        local dir=cam.CFrame.LookVector
-        local muzzle=k==3 and (b.gun.head.WorldPivot*CF(b.volley%2==0 and -.539 or .539,.138,-4.76)).Position
-            or (b.held.body.WorldPivot*CF(0,.02,k==1 and -1.67 or -2.19)).Position
+        -- The reticle is in viewport space. A camera ray picks the point. The
+        -- muzzle ray only shortens the shot if there is intervening cover.
+        local viewport=cam.ViewportSize
+        local ray=cam:ViewportPointToRay(viewport.X*.5,viewport.Y*.5)
+        local origin,dir=ray.Origin,ray.Direction.Unit
         local range=k==2 and 660 or 880
         b.ray.FilterDescendantsInstances={user.Character}
         local function cast(a,z)
+            if (z-a).Magnitude<.001 then return end
             local h=workspace:Raycast(a,z-a,b.ray)
             local surface=h and b:identify(h.Instance,{Position=h.Position,Normal=h.Normal}) or nil
-            return rayObjects(a,z,surface,nil,k==2 and .24 or .075)
+            return rayObjects(a,z,surface,nil,0)
         end
         local endPoint=origin+dir*range
         local aimHit=cast(origin,endPoint)
         if aimHit then endPoint=aimHit.Position end
-        local hit=cast(muzzle,endPoint) or aimHit
+        local muzzle
+        if k==3 then
+            b.barrel=not b.barrel
+            muzzle=b.stationItem.head.WorldPivot*V(b.barrel and -.539 or .539,.138,-4.76)
+        else
+            muzzle=b.held.body.WorldPivot*V(0,.015,k==1 and -1.685 or -2.19)
+        end
+        -- A long barrel must not skip a wall when pushed through it.
+        local breech=k==3 and b.stationItem.base.Position+UP*3 or root.Position+UP*.75
+        local hit=cast(breech,muzzle) or cast(muzzle,endPoint) or aimHit
         local z=hit and hit.Position or endPoint
         local shot=record(k,muzzle,z,hit)
         if hit and hit.slot then b.hitAt=scene.now end
@@ -4713,25 +5147,59 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         if k==1 then b.ammo=b.ammo-1 end
         if k==2 then b.next=scene.now+2.26 end
         if k==2 or (k==1 and b.ammo==0) then reload() end
-        if k==3 and b.volley==0 then b.volley=nil b.next=scene.now+1.55 end
     end
     local function gunPose(g,dir,kick)
         local at=g.base.Position+UP*3
-        g.head:PivotTo(CFrame.lookAt(at,at+dir)*CF(0,0,kick*.32))
+        g.dir=dir
+        g.head:PivotTo(CFrame.lookAt(at,at+dir)*CF(0,0,kick*.25))
+        if g.seat then
+            local yaw=math.atan2(-dir.X,-dir.Z)
+            g.platform=CF(g.base.Position)*A(0,yaw,0)
+            g.seat:PivotTo(g.platform)
+        end
     end
-    local function handPose(root,dir)
-        local origin=root.Position+UP*.69
-        return CFrame.lookAt(origin,origin+dir)*CF(.64,-.099,-.86)
+    local function handPose(root,dir,kind)
+        local char=root.Parent
+        local hand=char:FindFirstChild("RightHand") or char:FindFirstChild("Right Arm")
+        local grip=hand and hand:FindFirstChild("RightGripAttachment")
+        local at=grip and grip.WorldPosition or (hand and hand.CFrame*V(0,-hand.Size.Y*.38,0))
+        if not at then at=root.CFrame*V(.83,.46,-1.23) end
+        return CFrame.lookAt(at,at+dir)*CF(0,.245,kind==1 and -.322 or .17)
+    end
+    local function packMask(r)
+        if not r.cut then return end
+        if r.lastMask~=r.cut then
+            local out={}
+            for i=1,#r.cut,4 do
+                local digit=tonumber((r.cut:sub(i,i+3).."000"):sub(1,4),2)
+                out[#out+1]=string.format("%x",digit)
+            end
+            r.packed,r.lastMask=table.concat(out),r.cut
+        end
+        return r.packed
+    end
+    local function unpackMask(c)
+        return (c:gsub(".",function(d)
+            local n=tonumber(d,16)
+            local t=""
+            for i=3,0,-1 do t=t..(math.floor(n/2^i)%2==1 and "1" or "0") end
+            return t
+        end))
     end
     function b:state()
         local k={life=self.life,w=self.w,dead=self.dead~=nil,seq=self.seq}
         if self.dir and self.w>0 then k.aim=vector(self.dir) end
         if self.reload then k.reload=round(clamp((scene.now-self.reload)/self.duration,0,1)) end
-        if self.ride then k.bike=point(self.ride.frame) end
-        if self.gun then k.gun=point(self.gun.base) end
-        for _,name in ipairs({"house","net"}) do
-            local r=self[name]
-            if r then k[name]={i=r.id,f=point(r.base),cut=r.cut or ""} end
+        k.riding=self.rideItem and self.rideItem.id
+        k.mount=self.station and self.stationItem.id or nil
+        if #self.order>0 then
+            k.items={}
+            for i,r in ipairs(self.order) do
+                local row={i=r.id,k=r.slot,f=point(r.base),o=r.open or nil,x=r.broken or nil,c=packMask(r)}
+                if r.slot=="bike" then row.t=round(r.turn) end
+                if r.slot=="auto" and not r.broken then row.d=vector(r.dir) end
+                k.items[i]=row
+            end
         end
         for _,e in ipairs(self.hits) do
             if scene.now-e.t<.98 then
@@ -4743,33 +5211,70 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
     end
     function b:remove(p)
         stance(p,nil)
-        for _,k in ipairs({"house","net","bike","held","gun","fallen"}) do drop(p,k) end
+        for _,k in ipairs({"held","fallen"}) do drop(p,k) end
+        for _,r in pairs(p.items or {}) do dispose(r) end
+        p.items,p.bike,p.gun,p.serial,p.mountPose=nil,nil,nil,nil,nil
     end
     function b:peer(p,s)
         local k=s.kit
         if not k then self:remove(p) return end
-        for _,name in ipairs({"house","net"}) do
-            local item=k[name]
-            if p[name] and (not item or item.i~=p[name].id) then drop(p,name) end
-            if item then
-                local fresh=not p[name]
-                if fresh then p[name]=structure(name,decodeFrame(item.f),item.i) end
-                local r=p[name]
-                if item.cut~="" and item.cut~=r.cut then breakSections(r,item.cut,scene,fresh) end
+        p.items=p.items or {}
+        if not k.partial then
+            local list=k.items or {}
+            local riding,mount=k.riding,k.mount
+            if not k.items then
+                -- Older peers have single equipment slots.
+                if k.bike then riding=-1 list[#list+1]={i=-1,k="bike",f=k.bike} end
+                if k.gun then mount=-2 list[#list+1]={i=-2,k="gun",f=k.gun} end
+                for _,name in ipairs({"net","house"}) do
+                    local item=k[name]
+                    if item then list[#list+1]={i=item.i,k=name,f=item.f,cut=item.cut} end
+                end
             end
+            local seen={}
+            for _,item in ipairs(list) do
+                local i,kind=item.i,item.k
+                seen[i]=true
+                local r=p.items[i]
+                local frame=decodeFrame(item.f)
+                if r and (r.slot~=kind or (r.broken and not item.x)) then dispose(r) r=nil end
+                local fresh=not r
+                if fresh then r=create(kind,frame,i) p.items[i]=r end
+                if kind=="bike" and not r.broken then
+                    local elapsed=scene.now-(r.sample or -1)
+                    local delta=r.goal and frame.Position-r.goal.Position or ZERO
+                    r.period=elapsed>.015 and elapsed<.55 and delta.Magnitude<elapsed*85 and elapsed or 0
+                    r.velocity=r.period>0 and delta/elapsed or ZERO
+                    r.sample=scene.now
+                    r.goal,r.steer=frame,item.t or 0
+                    if i~=riding and (not r.parked or fresh or item.x) then bikePose(r,frame,r.steer) end
+                    r.parked=i~=riding
+                    if r.parked and r.engine then r.engine:Destroy() r.engine=nil end
+                elseif kind=="auto" and item.d then r.track=pos(item.d).Unit
+                elseif r.parts then
+                    local cut=item.cut
+                    if item.c and item.c~=r.received then
+                        cut=unpackMask(item.c)
+                        r.received=item.c
+                    end
+                    if cut and cut~="" and cut~=r.cut then breakSections(r,cut,scene,fresh) end
+                    if r.open~=item.o then
+                        r.open=item.o
+                        if not fresh then audio:one("door",.42,1) end
+                    end
+                    if fresh then leaf(r) end
+                end
+                if item.x then ruin(r) end
+            end
+            for i,r in pairs(p.items) do
+                if not seen[i] then dispose(r) p.items[i]=nil end
+            end
+            if p.gun and p.gun~=p.items[mount] and p.gun.root.Parent and not p.gun.broken then
+                p.gun.head:PivotTo(p.gun.base*CF(0,3,0))
+                p.gun.seat:PivotTo(p.gun.base)
+            end
+            p.bike,p.gun=p.items[riding],p.items[mount]
         end
-        if k.gun then
-            local frame=decodeFrame(k.gun)
-            if not p.gun or (p.gun.base.Position-frame.Position).Magnitude>.05 then
-                drop(p,"gun")
-                p.gun=turret(frame)
-            end
-        else drop(p,"gun") end
-        if k.bike then
-            p.bike=p.bike or pitbike()
-            p.goal=decodeFrame(k.bike)
-            p.rolling=p.rolling or p.goal
-        else drop(p,"bike") p.rolling=nil end
         if p.held and p.held.kind~=k.w then drop(p,"held") end
         if (k.w==1 or k.w==2) and not p.held then p.held=weapon(k.w) end
         if not p.serial or p.life~=k.life then
@@ -4784,7 +5289,7 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
                     apply(shot,p.uid)
                     if shot.k==2 and shot.s~="v" and shot.s~="p" then scene:blast(packHit(z,UP)) end
                 end
-                if shot.k==4 then contact()
+                if shot.k==4 or shot.k==5 then contact()
                 else
                     p.kick=1
                     trace(pos(shot.a),z,shot.k,contact)
@@ -4796,16 +5301,40 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         local k=p.state.kit
         if not k then return end
         p.kick=damp(p.kick or 0,0,15,dt)
-        stance(p,root and p.player.Character,k.w,p.rolling,dt,k.reload,p.kick)
         local dir=k.aim and pos(k.aim).Unit or (root and root.CFrame.LookVector or V(0,0,-1))
-        if p.gun and k.w==3 then gunPose(p.gun,dir,p.kick) end
-        if p.bike then
-            p.rolling=p.rolling:Lerp(p.goal,1-math.exp(-dt*17))
-            bikePose(p.bike,p.rolling)
+        if p.gun and not p.gun.broken and k.w==3 then gunPose(p.gun,dir,p.kick) end
+        local mounted
+        if p.bike and not p.bike.broken then
+            local r=p.bike
+            local alpha=1-math.exp(-dt*17)
+            local target=r.goal+r.velocity*math.min(.14,r.period,scene.now-r.sample)
+            bikePose(r,r.base:Lerp(target,alpha),damp(r.turn,r.steer,12,dt))
+            if not r.engine and audio.volume>0 then
+                local emitter=r.body:FindFirstChild("Tank")
+                r.engine=make("Sound",emitter,{Name="Bike",SoundId="rbxassetid://"..sounds.bikeEngine[1],
+                    Looped=true,RollOffMinDistance=7,RollOffMaxDistance=105,Volume=0})
+                r.engine:Play()
+            end
+            if r.engine then
+                local speed=clamp(r.velocity.Magnitude/61,0,1)
+                r.engine.Volume=audio.volume*(.24+.18*speed)
+                r.engine.PlaybackSpeed=damp(r.engine.PlaybackSpeed or 1,.72+speed,8,dt)
+            end
+            mounted=r.base*CF(0,3.39,.58)
+        elseif p.gun and k.w==3 and p.gun.platform then mounted=p.gun.platform*CF(0,2.95,2.12) end
+        p.mountPose=mounted
+        -- Move only the rendered root joint. Never teleport a remote character.
+        stance(p,root and p.player.Character,k.w,mounted,dt,k.reload,p.kick,root,mounted)
+        for _,r in pairs(p.items or {}) do
+            if r.door then leaf(r,dt) end
+            if r.radar and not r.broken then
+                r.radar:PivotTo(r.base*CF(0,5.3,2.4)*A(0,scene.now*2.7,0))
+                if r.track then gunPose(r,r.track,p.kick) end
+            end
         end
         if p.held then
             p.held.root.Parent=root and workspace or nil
-            if root then weaponPose(p.held,handPose(root,dir),k.reload or 0,p.kick) end
+            if root then weaponPose(p.held,handPose(root,dir,k.w),k.reload or 0,p.kick) end
         end
     end
     local function fallen(p,root,dt)
@@ -4838,10 +5367,19 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
             return true
         end
         if self.dead then return false end
-        if key==K.E and self.gun and not current() then
-            local r=rootOf(user)
-            if r and (r.Position-self.gun.base.Position).Magnitude<8 then self:equip(3) return true end
+        if self.build then
+            if key==K.X then self:cancelBuild()
+            elseif key==K.Q or key==K.R then self.build.angle=self.build.angle+(key==K.Q and 1 or -1)*pi/12
+            else return false end
+            return true
         end
+        if key==K.Delete then
+            local h=pick()
+            if h and h.owner==uid and self.items[h.gen]==h.item and h.item then self:erase(h.item)
+            elseif h and h.owner~=uid then info("Можно удалить только свой объект.","You can only remove your own props.") end
+            return true
+        end
+        if key==K.E and self:interact() then return true end
         if key==K.One then self:equip(1)
         elseif key==K.Two then self:equip(2)
         elseif self.w==0 then return false
@@ -4854,6 +5392,59 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         else return false end
         return true
     end
+    -- A scan uses the last rendered flight and local terrain directly below it.
+    -- Low flights and obstructed targets never produce an interception event.
+    local function scan(r)
+        local origin=r.base.Position+UP*3
+        local nearest,point,object,owner=360
+        local function consider(d,key,at)
+            if not d or not at or d.spent then return end
+            local length=(at-origin).Magnitude
+            if length>=nearest or length<.1 then return end
+            if not airborne(at) then return end
+            if workspace:Raycast(origin,at-origin,b.road) then return end
+            point,object,owner,nearest=at,d,key,length
+        end
+        local f=remote.flight
+        if f and not f.shot then consider(remote.rig,uid,f.pos) end
+        for key,p in pairs(scene.peers) do
+            local d=p.d
+            if d and d.target and scene.now-p.at<1.4 then consider(d,key,d.frame.Position) end
+        end
+        r.target,r.owner,r.point=object,owner,point
+        r.lamp.Color=point and amber or mint
+    end
+    function b:automate(dt)
+        for _,r in ipairs(self.order) do
+            if r.door then leaf(r,dt) end
+            if r.radar and not r.broken then
+                r.radar:PivotTo(r.base*CF(0,5.3,2.4)*A(0,scene.now*2.7,0))
+                if scene.now>=(r.scan or 0) then
+                    r.scan=scene.now+.1
+                    scan(r)
+                end
+                local at=r.base.Position+UP*3
+                local goal=r.point and (r.point-at).Unit or r.base.LookVector
+                local nextDir=r.dir:Lerp(goal,1-math.exp(-dt*11))
+                r.recoil=damp(r.recoil or 0,0,14,dt)
+                gunPose(r,nextDir.Magnitude>.01 and nextDir.Unit or goal,r.recoil)
+                if r.target and r.dir:Dot(goal)>.992 and scene.now>=(r.fireAt or 0)
+                    and scene.now>=(self.autoNext or 0) then
+                    scan(r)
+                    if r.point and r.dir:Dot((r.point-at).Unit)>.992 then
+                        r.side=not r.side
+                        local a=r.head.WorldPivot*V(r.side and -.539 or .539,.138,-4.76)
+                        local z=r.point
+                        if not workspace:Raycast(a,z-a,self.road) then
+                            local shot=record(3,a,z,{slot="d",owner=r.owner,gen=r.target.id})
+                            trace(a,z,3,function() apply(shot,uid) end)
+                            r.recoil,r.fireAt,self.autoNext=1,scene.now+.16,scene.now+.068
+                        end
+                    end
+                end
+            end
+        end
+    end
     local function hudButton(h,key,text,x,y,w,fn)
         local o=make("TextButton",h,{Name=key,Text=text,TextColor3=ink,Font=Enum.Font.GothamBold,
             TextSize=13,BackgroundColor3=navy,BorderSizePixel=0,Size=UDim2.fromOffset(w,39),
@@ -4864,36 +5455,43 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
     end
     function b:bind(gui)
         local panel=api:CreateLabel("",{Id="kit_panel"})
-        panel.Size=UDim2.new(1,0,0,243)
+        panel.Size=UDim2.new(1,0,0,285)
         local buttons={
             {"ak",tr("АК   /   30 · 2×","AK   /   30 · 2×"),function() self:equip(1) end},
             {"rpg",tr("Выдать РПГ","Equip RPG"),function() self:equip(2) end},
             {"gun",tr("Зенитка","AA turret"),function() self:place("gun") end},
-            {"bike",tr("Питбайк","Pit bike"),function() if self.ride then self:dismount() else self:place("bike") end end},
+            {"bike",tr("Питбайк","Pit bike"),function() self:place("bike") end},
             {"house",tr("Дом · 2 этажа","2-storey house"),function() self:place("house") end},
             {"net",tr("Сетка · 5×5 м","Net · 5×5 m"),function() self:place("net") end},
+            {"auto",tr("Автозенитка","Radar AA"),function() self:place("auto") end},
+            {"use",tr("Сесть / выйти · E","Use / exit · E"),function() self:key(Enum.KeyCode.E) end},
             {"off",tr("Убрать оружие","Holster"),function() self:off() end},
             {"remove",tr("Убрать объекты","Remove props"),function()
-                if self.station then self:off() end
-                for _,k in ipairs({"house","net","gun"}) do drop(self,k) end
+                self:clearItems()
             end}
         }
         local heading=make("TextLabel",panel,{Text=tr("СНАРЯЖЕНИЕ   /   ОБЪЕКТЫ","EQUIPMENT   /   PROPS"),Font=Enum.Font.GothamBold,
             TextColor3=mint,BackgroundTransparency=1,TextSize=12,Size=UDim2.new(1,0,0,24)})
+        self.counters={}
         for i,v in ipairs(buttons) do
             local x=(i-1)%2
             local o=hudButton(panel,v[1],v[2],0,0,100,v[3])
             o.Position=UDim2.new(x*.5,x*4,0,28+math.floor((i-1)/2)*42)
             o.Size=UDim2.new(.5,-4,0,36)
-            o.BackgroundColor3=i<=2 and rgb(42,82,72) or i>6 and rgb(66,51,55) or rgb(39,53,68)
+            if i>=3 and i<=7 then
+                self.counters[v[1]]={title=v[2],button=o}
+                o.TextSize=12
+                countLabel(v[1])
+            end
+            o.BackgroundColor3=i<=2 and rgb(42,82,72) or i>8 and rgb(66,51,55) or rgb(39,53,68)
         end
         local tips=input.KeyboardEnabled and tr(
-            "1 / 2   АК / РПГ      ЛКМ   огонь      ПКМ   2×\nC   вид      R   магазин      X   убрать\nShift + W   свеча      E   слезть",
-            "1 / 2   AK / RPG      LMB   fire      RMB   2×\nC   view      R   reload      X   holster\nShift + W   wheelie      E   dismount")
+            "1 / 2   АК / РПГ      ЛКМ   огонь      ПКМ   2×\nC   вид      R   магазин      X   убрать\nShift + W   свеча    E   сесть / дверь    Del   удалить",
+            "1 / 2   AK / RPG      LMB   fire      RMB   2×\nC   view      R   reload      X   holster\nShift + W   wheelie      E   use      Del   remove")
             or tr("Закрой меню и наведи камеру.\nУдерживай «Огонь» для очереди.\nНа ходу удерживай «Свеча».",
             "Close the menu and aim the camera.\nHold Fire for a burst.\nHold Wheelie while moving.")
         make("TextLabel",panel,{Text=tips,TextColor3=ink,Font=Enum.Font.GothamMedium,TextSize=12,
-            BackgroundTransparency=1,Position=UDim2.fromOffset(0,193),Size=UDim2.new(1,0,0,49)})
+            BackgroundTransparency=1,Position=UDim2.fromOffset(0,236),Size=UDim2.new(1,0,0,49)})
         if not gui then return end
         local h=make("Frame",gui,{Name="TCK_Kit",BackgroundTransparency=1,Size=UDim2.fromScale(1,1)})
         local function label(name,y,w,t)
@@ -4901,24 +5499,58 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
                 AnchorPoint=Vector2.new(.5,.5),Position=UDim2.new(.5,0,.5,y),Size=UDim2.fromOffset(w,t+13),
                 TextStrokeTransparency=.28,BackgroundTransparency=1,Visible=false})
         end
-        self.cross=label("Aim",0,72,29)
-        self.cross.Text="+"
+        -- True viewport centre. Use geometry instead of a font glyph with a baseline.
+        self.cross=make("Frame",h,{Name="Aim",Size=UDim2.fromOffset(2,2),AnchorPoint=Vector2.new(.5,.5),
+            Position=UDim2.fromScale(.5,.5),BorderSizePixel=0,BackgroundColor3=ink,Visible=false,ZIndex=5})
+        make("UIStroke",self.cross,{Color=black,Thickness=1,Transparency=.18})
+        self.ticks={}
+        for i=1,4 do
+            local tick=make("Frame",self.cross,{Name="Tick",AnchorPoint=Vector2.new(.5,.5),BorderSizePixel=0,
+                BackgroundColor3=ink,Size=UDim2.fromOffset(i<=2 and 8 or 2,i<=2 and 2 or 8),ZIndex=5})
+            make("UIStroke",tick,{Color=black,Thickness=1,Transparency=.24})
+            self.ticks[i]=tick
+        end
         self.banner=label("Status",48,350,18)
         self.readout=label("Loadout",0,305,15)
         self.readout.Position=UDim2.new(.5,0,1,-29)
         self.readout.BackgroundColor3=navy
         self.readout.BackgroundTransparency=.16
         make("UICorner",self.readout,{CornerRadius=UDim.new(0,8)})
-        local scope=make("Frame",h,{Name="Optic",Size=UDim2.fromOffset(184,184),AnchorPoint=Vector2.new(.5,.5),
-            Position=UDim2.fromScale(.5,.5),BackgroundTransparency=1,Visible=false})
+        local scope=make("Frame",h,{Name="Optic",Size=UDim2.fromOffset(390,390),AnchorPoint=Vector2.new(.5,.5),
+            Position=UDim2.fromScale(.5,.5),BackgroundTransparency=.94,BackgroundColor3=rgb(33,65,68),Visible=false})
         self.scope=scope
         make("UICorner",scope,{CornerRadius=UDim.new(1,0)})
-        make("UIStroke",scope,{Color=black,Thickness=6,Transparency=.18})
+        make("UIStroke",scope,{Color=black,Thickness=12,Transparency=.08})
+        local function mark(x,y,w,d,color)
+            return make("Frame",scope,{BorderSizePixel=0,BackgroundColor3=color or black,AnchorPoint=Vector2.new(.5,.5),
+                Position=UDim2.fromScale(.5+x,.5+y),Size=UDim2.fromScale(w,d),ZIndex=3})
+        end
         for _,q in ipairs(sides) do
-            for j=0,1 do
-                make("Frame",scope,{BorderSizePixel=0,BackgroundColor3=black,AnchorPoint=Vector2.new(.5,.5),
-                    Position=UDim2.new(.5,q*52*j,.5,q*52*(1-j)),Size=UDim2.fromOffset(2+j*71,73-j*71)})
+            mark(q*.27,0,.46,.004)
+            mark(0,q*.27,.004,.46)
+            mark(q*.37,0,.26,.013)
+            mark(0,q*.37,.013,.26)
+            for i=1,5 do
+                local len=i%2==0 and .048 or .025
+                mark(q*i*.042,0,.004,len)
+                mark(0,q*i*.042,len,.004)
             end
+        end
+        self.context=hudButton(h,"InteractItem","",0,0,224,function() self:key(Enum.KeyCode.E) end)
+        self.context.AnchorPoint=Vector2.new(.5,1)
+        self.context.Position=UDim2.new(.5,0,1,-73)
+        self.context.Visible=false
+        self.buildUI=make("Frame",h,{Name="Build",Size=UDim2.fromOffset(318,78),AnchorPoint=Vector2.new(.5,1),
+            Position=UDim2.new(.5,0,1,-36),BackgroundColor3=navy,BackgroundTransparency=.08,Visible=false})
+        make("UICorner",self.buildUI,{CornerRadius=UDim.new(0,10)})
+        make("TextLabel",self.buildUI,{Text=tr("СЕТКА    /    ЛКМ  ·  поставить","NET    /    LMB  ·  place"),
+            Size=UDim2.new(1,0,0,28),TextColor3=mint,Font=Enum.Font.GothamBold,TextSize=13,BackgroundTransparency=1})
+        for i,key in ipairs({"Q","R","Place","X"}) do
+            local caption=({ "↺  Q","R  ↻",tr("Ставить","Place"),tr("Выход X","Exit X")})[i]
+            local btn=hudButton(self.buildUI,key,caption,-318+(i-1)*77+6,-46,74,function()
+                if key=="Place" then self:confirm() else self:key(Enum.KeyCode[key]) end
+            end)
+            btn.BackgroundColor3=i==3 and rgb(42,82,72) or i==4 and rgb(90,51,54) or rgb(39,53,68)
         end
         self.touch={}
         local function touch(key,text,x,y,fn)
@@ -4945,7 +5577,9 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         hold(slide,function(k) scene.slide=k end)
         hold(stunt,function(k) self.stunt=k end)
         api:Connect(input.InputBegan,function(k,processed)
-            if processed or self.w==0 or input:GetFocusedTextBox() then return end
+            if processed or input:GetFocusedTextBox() then return end
+            if self.build and k.UserInputType==Enum.UserInputType.MouseButton1 then self:confirm() return end
+            if self.w==0 then return end
             if k.UserInputType==Enum.UserInputType.MouseButton1 then self.fire=k
             elseif k.UserInputType==Enum.UserInputType.MouseButton2 then self.aimKey=k end
         end)
@@ -4960,9 +5594,31 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         if not b.cross then return end
         local w=b.w
         b.cross.Visible=w>0
-        b.cross.TextColor3=b.hitAt and scene.now-b.hitAt<.17 and amber or mint
-        b.cross.TextSize=math.floor(24+b.kick*12)
+        local hit=b.hitAt and scene.now-b.hitAt<.17
+        b.cross.BackgroundColor3=hit and amber or aiming and rgb(255,66,34) or ink
+        b.cross.Size=UDim2.fromOffset(aiming and 4 or 2,aiming and 4 or 2)
+        for i,tick in ipairs(b.ticks) do
+            local delta=(i%2==0 and 1 or -1)*(10+b.kick*6)
+            tick.Visible=not aiming
+            tick.BackgroundColor3=hit and amber or ink
+            tick.Position=UDim2.new(.5,i<=2 and delta or 0,.5,i>2 and delta or 0)
+        end
         b.scope.Visible=aiming and w==1 or false
+        if b.scope.Visible then
+            local v=b.camera.ViewportSize
+            local size=clamp(math.min(v.X,v.Y)*.64,160,590)
+            b.scope.Size=UDim2.fromOffset(size,size)
+        end
+        if scene.now>=(b.promptAt or 0) then
+            b.nearby=b:nearItem()
+            b.promptAt=scene.now+.1
+        end
+        local nearby=not b.station and not b.ride and b.nearby
+        b.context.Visible=nearby~=nil and nearby~=false
+        if nearby then
+            b.context.Text="[ E ]   "..(nearby.door and (nearby.open and tr("Закрыть дверь","Close door") or tr("Открыть дверь","Open door"))
+                or nearby.slot=="bike" and tr("Сесть на питбайк","Ride bike") or tr("За зенитку","Man turret"))
+        end
         b.banner.Visible=b.dead~=nil
         if b.dead then
             b.banner.Text=tr("ВЫ ПОГИБЛИ  ·  ","ELIMINATED  ·  ")..math.max(0,math.ceil(b.dead-scene.now))
@@ -4970,10 +5626,10 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         end
         b.readout.Visible=w>0 or b.ride~=nil
         local ammo=w==1 and string.format("AK   %02d / 30   ∞",b.ammo)
-            or w==2 and "RPG   1 / ∞" or w==3 and ("AA   ×"..(b.volley or 8)) or ""
+            or w==2 and "RPG   1 / ∞" or w==3 and "AA   ∞" or ""
         if b.reload then ammo=tr("ПЕРЕЗАРЯДКА  ","RELOAD  ")..math.floor(progress*100).."%"
-        elseif w==3 and not b.volley and scene.now<b.next then ammo=tr("ОХЛАЖДЕНИЕ","COOLING") end
-        b.readout.Text=(b.ride and "BIKE   " or "")..ammo..(aiming and "   2×" or "")
+        end
+        b.readout.Text=(b.ride and string.format("BIKE   %02d km/h    ",math.floor(abs(b.ride.velocity)*1.008)) or "")..ammo..(aiming and "   2×" or "")
         local rig=current()
         for key,o in pairs(b.touch) do
             local visible=w>0
@@ -4999,6 +5655,11 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
             hide(user.Character)
             fallen(self,root,dt)
         end
+        if self.build then
+            if not root or current() or remote.flight or remote.open then self:cancelBuild()
+            else self:previewNet() end
+        end
+        self:automate(dt)
         if self.ride then ride(dt,self.ride) end
         if self.w>0 and (away(root) or current() or remote.flight or workspace.CurrentCamera~=self.camera) then self:off() end
         local progress=self.reload and (scene.now-self.reload)/self.duration or 0
@@ -5007,7 +5668,7 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
             self.reload=nil
             progress=0
         end
-        stance(self,user.Character,self.w,self.ride and self.ride.frame,dt,progress,self.kick)
+        stance(self,user.Character,self.w,self.ride and self.ride.frame or self.station and self.station.frame,dt,progress,self.kick)
         if self.w==0 then hud(false,0) return end
         local locked=remote.inMenu or remote.unfocused or input:GetFocusedTextBox() or (remote.menu and remote.menu.Visible)
         if locked then self.fire=false self.aimKey=nil end
@@ -5021,6 +5682,10 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         camera.FieldOfView=damp(camera.FieldOfView,target,20,dt)
         self.kick=damp(self.kick,0,17,dt)
         self.dir=camera.CFrame.LookVector
+        if not locked and not self.station and not self.ride and not root.Anchored then
+            local flat=V(self.dir.X,0,self.dir.Z)
+            if flat.Magnitude>.01 then root.CFrame=CFrame.lookAt(root.Position,root.Position+flat) end
+        end
         local close=self.first or (camera.CFrame.Position-root.Position).Magnitude<2.2
         if self.camHum and self.camHum.Parent then
             local offset=self.oldOffset+((close or locked) and ZERO or V(1.86,.34,0))
@@ -5028,17 +5693,44 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
             self.camHum.CameraOffset=self.offset
         end
         if self.w==3 then
-            gunPose(self.gun,self.dir,self.kick)
+            local g=self.stationItem
+            gunPose(g,self.dir,self.kick)
+            root.CFrame=g.platform*CF(0,2.95,2.12)
+            self.station.hum.Sit=true
+            self.station.hum.Jump=false
+            self.station.flat=g.platform
         else
-            local at=handPose(root,self.dir)
+            local at=handPose(root,self.dir,self.w)
             if close then
-                local sway=.016*math.sin(scene.now*4)
-                at=camera.CFrame*(aiming and CF(0,-.66,-1.072) or CF(.531,-.53+sway,-1.32))
+                local gait=not self.ride and self.camHum and self.camHum.MoveDirection.Magnitude or 0
+                local sway=.009*math.sin(scene.now*4)+.022*gait*math.sin(scene.now*12)
+                local move=input:GetMouseDelta()
+                self.swayX=damp(self.swayX or 0,clamp(-move.X*.0015,-.05,.05),12,dt)
+                self.swayY=damp(self.swayY or 0,clamp(move.Y*.0015,-.04,.04),12,dt)
+                self.ads=damp(self.ads or 0,aiming and 1 or 0,21,dt)
+                local hip=CF(.49+self.swayX,-.54+sway+self.swayY,-1.46)*A(.025,.065,-.028)
+                at=camera.CFrame*hip:Lerp(CF(0,-.72,-1.31),self.ads)
             end
-            weaponPose(self.held,at,progress,self.kick)
+            weaponPose(self.held,at,progress,self.kick,close)
         end
-        if not locked and (self.fire or self.volley) then shoot(camera,root) end
+        if not locked and self.fire then shoot(camera,root) end
         hud(aiming,progress)
+    end
+    -- Roblox writes animation transforms after RenderStepped. Clear walking
+    -- tracks on seated limbs immediately before the engine applies the pose.
+    local run=game:GetService("RunService")
+    if run.PreSimulation then
+        api:Connect(run.PreSimulation,function()
+            local function hold(p)
+                for joint in pairs(p.joints or {}) do
+                    local name=joint.Name
+                    if joint.Parent and (p.ride or p.station or p.bike or p.gun or
+                        name:find("Shoulder") or name:find("Elbow")) then joint.Transform=CFrame.identity end
+                end
+            end
+            hold(b)
+            for _,p in pairs(scene.peers) do hold(p) end
+        end)
     end
     return b
 end
@@ -5451,12 +6143,25 @@ local function init(api)
         rig.base=base
         local speed=clamp(distance/dt,-100,100)
         local previous=m.speed
-        if abs(previous)>32 and travelled>.02 and normal.Y>.85 then
-            local reach=(previous>0 and 1 or -1)*(5.94*s+travelled)
+        -- Hold the body clear of placed walls even at walking speed.
+        local heading=driving and gas-back or speed
+        if abs(heading)>.01 and normal.Y>.72 then
+            local sign=heading>0 and 1 or -1
+            local reach=sign*(5.94*s+travelled+.12)
             local wall=workspace:Blockcast(base*CF(0,2.2*s,0),V(4.4,2.31,.16)*s,base.LookVector*reach,ray)
             if wall and abs(wall.Normal.Y)<.48 and abs(wall.Normal:Dot(fwd))>.68 then
-                crash(rig,m,wall)
-                return
+                if wall.Instance and wall.Instance.Parent and wall.Instance.Parent.Name=="TCK_Blockhouse" then
+                    local retreat=math.max(0,5.94*s+.14-wall.Distance)
+                    local correction=-fwd*(sign*retreat)
+                    root.CFrame=root.CFrame+correction
+                    root.AssemblyLinearVelocity=ZERO
+                    hum:Move(ZERO,false)
+                    rig.base,base,m.pos=base+correction,base+correction,root.Position
+                    previous,speed,distance,m.slip,m.brake=0,0,0,0,.3
+                elseif abs(previous)>32 and travelled>.02 and normal.Y>.85 then
+                    crash(rig,m,wall)
+                    return
+                end
             end
         end
         m.speed=damp(previous,speed,14,dt)
@@ -5928,6 +6633,7 @@ local function init(api)
     local function state()
         local f,r=remote.flight,remote.rig
         scene.moving=active~=nil or battle.ride or battle.w>0 or (f and not f.shot)
+            or (battle.autoNext and scene.now<battle.autoNext+.26)
         local m=motion or {}
         local s={a=active and active.kind or 0,z=size,u=uniform,c=scene.chute~=nil,b=striped,l=headlights,
             br=(m.brake or 0)>0,rv=(m.speed or 0)<-1.5,
@@ -5970,7 +6676,8 @@ local function init(api)
     local function cockpit()
         local parent=api:GetPlayerGui()
         if not parent then return end
-        gui=make("ScreenGui",parent,{Name="TCK_Instruments",ResetOnSpawn=false,DisplayOrder=2})
+        gui=make("ScreenGui",parent,{Name="TCK_Instruments",IgnoreGuiInset=true,ResetOnSpawn=false,DisplayOrder=2})
+        pcall(function() gui.ScreenInsets=Enum.ScreenInsets.None end)
         prompt=make("TextButton",gui,{Name="Interact",AnchorPoint=Vector2.new(.5,1),
             Position=UDim2.new(.5,0,1,-78),Size=UDim2.fromOffset(238,34),
             Font=Enum.Font.GothamBold,TextSize=14,Text="",TextColor3=ink,Visible=false,
@@ -6024,9 +6731,12 @@ local function init(api)
     end
     local hudOK=pcall(cockpit)
     battle:bind(gui)
+    api:AddCleanup(function()
+        if battle.tool then battle.tool:Destroy() battle.tool=nil end
+    end)
     local function hud()
         if not hudOK or not prompt then return end
-        if remote.flight or remote.open or battle.dead or battle.ride or battle.station then
+        if remote.flight or remote.open or battle.dead or battle.ride or battle.station or battle.build or (battle.context and battle.context.Visible) then
             prompt.Visible=false
             remotePrompt.Visible=false
             return

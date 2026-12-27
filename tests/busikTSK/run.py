@@ -39,9 +39,14 @@ def run():
         subprocess.run([engine, "syntax.lua"], cwd=tmp, check=True)
         for assets, link in [("builtin", "offline"), ("builtin", "http"), ("glb", "ws")]:
             print(assets, link, flush=True)
-            subprocess.run(
-                [engine, str(here / "simulation.lua"), assets, link], cwd=tmp, check=True
-            )
+            command = [engine, str(here / "simulation.lua"), assets, link]
+            packets = tmp / "packets.jsonl"
+            verify = link != "offline" and shutil.which("node")
+            if verify:
+                command.append(str(packets))
+            subprocess.run(command, cwd=tmp, check=True)
+            if verify:
+                subprocess.run([verify, str(here / "packets.mjs"), str(packets)], check=True)
 
 
 if __name__ == "__main__":

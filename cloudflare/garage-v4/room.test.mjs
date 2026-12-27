@@ -23,7 +23,7 @@ test("rooms, late join, HTTP fallback, leave, size limits",async()=>{
   assert.equal((await (await send(msg("2",drone(1)),2)).json()).peers.length,1);
   assert.equal((await send({...msg("1",van()),sid:"d".repeat(32)})).status,409);
   assert.equal((await (await send({...msg("1",null,3),leave:true})).json()).peers.length,1);
-  assert.equal((await send({...msg("2",drone(1)),more:"!".repeat(4650)})).status,400);
+  assert.equal((await send({...msg("2",drone(1)),more:"!".repeat(16385)})).status,400);
   assert.equal((await send({...msg("1",van()),room:""})).status,400);
 });
 test("reject malformed transforms and drop arbitrary fields",()=>{
@@ -107,4 +107,60 @@ test("bounded loadouts, panels, shot history and sleep recovery",()=>{
     {shots:[{...shot,z:[0,0,2400]}]},{shots:[{...shot,s:"code"}]},{w:8}]){
     assert.equal(clean({a:0,z:1,kit:{...kit,...bad}}),null);
   }
+});
+const items=()=>["house","net","bike","gun","auto"].flatMap((k,j)=>
+  Array.from({length:10},(_,i)=>({k,i:1+j*10+i,f:frame,
+    ...(k==="house"?{o:true,c:"8eff".repeat(38)}:k==="bike"?{t:-.45}:k==="auto"?{d:[0,0,-1]}:{})})));
+const loaded=()=>({a:0,z:1,kit:{w:1,life:8,seq:2,riding:21,items:items(),shots:[
+  {k:4,s:"net",light:true,n:1,u:"2",j:17,a:[0,3,4],z:[0,3,5]},
+  {k:5,s:"door",n:2,u:"2",j:3,a:[0,3,4],z:[0,3,4]}]}});
+test("50 objects per participant, compact masks, mount validation and action types",()=>{
+  const {kit}=loaded();
+  const valid=clean(loaded()).kit;
+  assert.equal(valid.items.length,50);
+  assert.equal(valid.items[0].o,true);
+  assert.equal(valid.shots[0].light,true);
+  assert.equal(valid.shots[1].s,"door");
+  assert.equal(valid.items[20].t,-.45);
+  assert.deepEqual(valid.items[40].d,[0,0,-1]);
+  const extras=kit.items.slice(0,10);
+  for(const bad of [{items:[...extras,{i:56,k:"house",f:frame}]},{items:[extras[0],extras[0]]},
+    {items:[{...extras[0],c:"f".repeat(201)}]},{riding:31},{mount:31},{riding:21,w:3,mount:31},
+    {items:[{k:"bike",t:.95,i:1,f:frame}]},{items:[{k:"auto",d:[1,1,1],i:1,f:frame}]},
+    {shots:[{...kit.shots[0],k:5}]},{shots:[{...kit.shots[1],k:2}]}]){
+    assert.equal(clean({a:0,z:1,kit:{...kit,riding:undefined,...bad}}),null);
+  }
+  assert.equal(clean({a:0,z:1,kit:{...kit,w:3,riding:undefined,mount:31}}).kit.mount,31);
+});
+test("separate owners, hibernation recovery, full HTTP batch and WebSocket round trip",async()=>{
+  const a=ws(),b=ws(),host={getWebSockets:()=>[a,b]};
+  let g=new Garage(host);
+  const t=Date.now()-2000;
+  g.update(msg("1",loaded()),a,t);
+  g.update(msg("2",loaded()),b,t);
+  assert.equal(b.sent.peers[0].state.kit.items.length,50);
+  assert.equal(b.sent.peers[1].state.kit.items.length,50);
+  assert.equal(b.a.state.kit.partial,true);
+  g=new Garage(host);
+  g.update(msg("1",loaded(),2),a,t+500);
+  assert.equal(b.sent.peers[0].state.kit.items.length,50);
+  const env={ROOMS:{getByName:()=>({fetch:(u,init)=>g.fetch(new Request(u,init))})}};
+  const request=new Request("https://example/v4/batch",{method:"POST",
+    headers:{"content-type":"application/json"},body:JSON.stringify({room:"3:"+"b".repeat(36),rows:[msg("3",loaded())]})});
+  const snap=await (await worker.fetch(request,env)).json();
+  assert.equal(snap.peers.find(p=>p.uid==="1").state.kit.items[0].c.length,152);
+  assert.equal(a.sent.peers[0].state.kit.items.length,50);
+  assert.equal(a.sent.peers[0].uid,"3");
+});
+test("one Geran hit breaks both van stages and survives an outdated owner update",()=>{
+  const g=new Garage({getWebSockets:()=>[]});
+  const flight=m=>({a:0,z:1,d:{i:77,k:3,m,f:frame,fly:frame}});
+  g.update(msg("1",van()),null,1000);
+  g.update(msg("2",flight(1)),null,1000);
+  g.update(msg("2",{...flight(2),e:{k:1,i:2,h,to:"1",slot:"v",id:11}},2),null,1200);
+  g.update(msg("1",van(),2),null,1300);
+  const owner=g.peers.get("1").state;
+  assert.deepEqual(owner.v.h,h);
+  assert.deepEqual(owner.v.h2,h);
+  assert.equal(owner.a,0);
 });
