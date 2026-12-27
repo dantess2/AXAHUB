@@ -23,7 +23,7 @@ test("rooms, late join, HTTP fallback, leave, size limits",async()=>{
   assert.equal((await (await send(msg("2",drone(1)),2)).json()).peers.length,1);
   assert.equal((await send({...msg("1",van()),sid:"d".repeat(32)})).status,409);
   assert.equal((await (await send({...msg("1",null,3),leave:true})).json()).peers.length,1);
-  assert.equal((await send({...msg("2",drone(1)),more:"!".repeat(2100)})).status,400);
+  assert.equal((await send({...msg("2",drone(1)),more:"!".repeat(4650)})).status,400);
   assert.equal((await send({...msg("1",van()),room:""})).status,400);
 });
 test("reject malformed transforms and drop arbitrary fields",()=>{
@@ -77,4 +77,34 @@ test("server relay batches valid participants, isolating malformed state",async(
   assert.equal((await request(Array(33).fill(rows[0]))).status,400);
   const leave=await (await request([{...rows[0],seq:10,leave:true}])).json();
   assert.deepEqual(leave.peers.map(x=>x.uid),["2"]);
+});
+test("second impact persists across old snapshots; a third hit does not replace it",()=>{
+  const g=new Garage({getWebSockets:()=>[]});
+  g.update(msg("1",van()),null,1000);
+  for(let i=1;i<=3;i++){
+    const d=drone(1);d.d.i=i;
+    const spent=drone(2);spent.d.i=i;
+    g.update(msg("2",d,2*i),null,1000+500*i);
+    const e={k:1,i,h:[i,2,3,0,1,0],to:"1",slot:"v",id:11};
+    g.update(msg("2",{...spent,e},2*i+1),null,1200+500*i);
+    g.update(msg("1",van(),i+1),null,1300+500*i);
+  }
+  const v=g.peers.get("1").state.v;
+  assert.equal(v.h[0],1);assert.equal(v.h2[0],2);
+});
+test("bounded loadouts, panels, shot history and sleep recovery",()=>{
+  const a=ws(),host={getWebSockets:()=>[a]};
+  let g=new Garage(host);
+  const shot={n:1,k:1,a:[1,3,4],z:[1,3,22],s:"d",u:"2",j:13};
+  const kit={life:32,w:1,seq:1,bike:frame,gun:frame,aim:[0,0,-1],
+    house:{i:15,f:frame,cut:"1010"},net:{i:18,f:frame,cut:"01"},shots:[shot]};
+  g.update(msg("1",{a:0,z:1,kit}),a,1000);
+  assert.equal(a.sent.peers[0].state.kit.shots[0].s,"d");
+  g=new Garage(host);
+  const restored=g.snapshot(2000).peers[0].state.kit;
+  assert.equal(restored.house.cut,"1010");assert.equal(restored.shots,undefined);
+  for(const bad of [{shots:Array(7).fill(shot)},{house:{...kit.house,cut:"x"}},{aim:[0,0,0]},
+    {shots:[{...shot,z:[0,0,2400]}]},{shots:[{...shot,s:"code"}]},{w:8}]){
+    assert.equal(clean({a:0,z:1,kit:{...kit,...bad}}),null);
+  }
 });

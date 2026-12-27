@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 
 // Ephemeral, per-instance cosmetic state. No chat, assets, code or license keys.
-const TTL = 18000, CAP = 32, LIMIT = 2000;
+const TTL = 18000, CAP = 32, LIMIT = 4608;
 const json = (body,status=200) => Response.json(body,{status,headers:{"Cache-Control":"no-store"}});
 const fail = (error,status=400) => json({error},status);
 const uid = s => typeof s==="string" && /^[1-9]\d{0,15}$/.test(s);
@@ -14,11 +14,58 @@ const pose = a => tuple(a,6,7);
 const hit = a => tuple(a,6,1.001) && Math.abs(Math.hypot(...a.slice(3))-1)<0.02;
 const dist = (a,b) => Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
 
+// Optional v5 equipment. Legacy clients still publish and consume v4 poses.
+function cleanKit(k){
+  if(!k || !int(k.life) || !int(k.seq,0) || !int(k.w,0,3))return null;
+  const item={life:k.life,seq:k.seq,w:k.w,dead:k.dead===true};
+  if(k.aim){
+    if(!tuple(k.aim,3,1)||Math.abs(Math.hypot(...k.aim)-1)>.035)return null;
+    item.aim=k.aim;
+  }
+  if(k.reload!==undefined){
+    if(!number(k.reload,1)||k.reload<0)return null;
+    item.reload=k.reload;
+  }
+  for(const name of ["bike","gun"]){
+    if(!k[name])continue;
+    if(!pose(k[name]))return null;
+    item[name]=k[name];
+  }
+  for(const name of ["house","net"]){
+    const p=k[name];
+    if(!p)continue;
+    if(!int(p.i)||!pose(p.f)||typeof p.cut!=="string"||!/^[01]{0,320}$/.test(p.cut))return null;
+    item[name]={i:p.i,f:p.f,cut:p.cut};
+  }
+  if(k.shots){
+    if(!Array.isArray(k.shots)||k.shots.length>6)return null;
+    item.shots=[];
+    let previous=0;
+    for(const s of k.shots){
+      if(!int(s?.n,previous+1,k.seq)||!int(s.k,1,4)||!tuple(s.a,3)||!tuple(s.z,3)
+          ||dist(s.a,s.z)>(s.k===4?16:920))return null;
+      const shot={n:s.n,k:s.k,a:s.a,z:s.z};
+      if(s.s){
+        if(!["user","d","v","p","house","net"].includes(s.s)||!uid(s.u)||!int(s.j))return null;
+        Object.assign(shot,{s:s.s,u:s.u,j:s.j});
+      }
+      previous=s.n;
+      item.shots.push(shot);
+    }
+  }
+  return item;
+}
+
+
 export function clean(x) {
   if (!x || !int(x.a,0,2) || !int(x.z,1,4)) return null;
   const s={a:x.a,z:x.z,u:x.u===true,c:x.c===true,b:x.b===true,l:x.l===true,
     br:x.br===true,rv:x.rv===true};
   if (s.c && s.a) return null;
+  if (x.kit){
+    s.kit=cleanKit(x.kit);
+    if(!s.kit)return null;
+  }
   for (const k of ["v","p"]) {
     const r=x[k], active=s.a===(k==="v"?1:2);
     if (!r) { if(active)return null; continue }
@@ -28,6 +75,10 @@ export function clean(x) {
     if (r.h) {
       if (active || o.g || !hit(r.h) || dist(r.h,r.f)>18) return null;
       o.h=r.h;
+      if(r.h2){
+        if(k!=="v"||!hit(r.h2)||dist(r.h2,r.f)>18)return null;
+        o.h2=r.h2;
+      }
     }
   }
   if (x.d) {
@@ -86,7 +137,15 @@ export class Garage extends DurableObject {
   }
   save(p) {
     const {ws,...row}=p;
-    if(ws)ws.serializeAttachment(row);
+    if(ws){
+      // Shots expire in under a second; never replay a burst after hibernation.
+      const state={...row.state};
+      if(state.kit){state.kit={...state.kit};delete state.kit.shots}
+      const saved={...row,state};
+      if(JSON.stringify(saved).length>1830)delete state.kit;
+      // The next client heartbeat restores optional metadata.
+      try{ws.serializeAttachment(saved)}catch{ws.serializeAttachment({uid:row.uid,sid:row.sid,at:row.at,seq:row.seq,state:{a:0,z:1}})}
+    }
     this.peers.set(p.uid,p);
   }
   sweep(now) {
@@ -99,6 +158,9 @@ export class Garage extends DurableObject {
     for (const p of rows) {
       const state={...p.state};
       if(now-p.eventAt>1800)delete state.e;
+      if(state.kit && now-p.at>1200){
+        state.kit={...state.kit};delete state.kit.shots;
+      }
       peers.push({uid:p.uid,state,age:Math.max(0,now-p.at)});
     }
     return {v:4,full,peers};
@@ -125,6 +187,7 @@ export class Garage extends DurableObject {
       const last=old?.state[k], next=state[k];
       if(last?.h && last.i===next?.i){
         next.h=last.h;next.f=last.f;delete next.g;
+        if(last.h2)next.h2=last.h2;
         if(state.a===(k==="v"?1:2))state.a=0;
       }
     }
@@ -136,10 +199,12 @@ export class Garage extends DurableObject {
       const target=this.peers.get(e.to), r=target?.state[e.slot];
       const drone=old?.state.d;
       // Only accept recent, nearby flights and the exact vehicle generation.
-      if(r && !r.h && r.i===e.id && drone?.m===1 && state.d?.i===drone.i &&
+      if(r && (!r.h || (e.slot==="v" && !r.h2)) && r.i===e.id && drone?.m===1 && state.d?.i===drone.i &&
           state.d.m===2 && now-old.at<1400 &&
-          dist(e.h,r.f)<(e.slot==="v"?15:9) && dist(e.h,drone.fly)<12+.13*(now-old.at)){
-        r.h=e.h;delete r.g;
+          dist(e.h,r.f)<(e.slot==="v"?15:9) && dist(e.h,drone.fly)<12+.17*(now-old.at)){
+        if(r.h)r.h2=e.h;
+        else r.h=e.h;
+        delete r.g;
         if(target.state.a===(e.slot==="v"?1:2))target.state.a=0;
         this.save(target);changed.push(target);
       } else {
@@ -153,7 +218,7 @@ export class Garage extends DurableObject {
     return 200;
   }
   async fetch(req){
-    if(new URL(req.url).pathname==="/health")return json({protocol:4,room:"ready",limit:CAP});
+    if(new URL(req.url).pathname==="/health")return json({protocol:4,room:"ready",limit:CAP,equipment:5});
     if(req.headers.get("Upgrade")?.toLowerCase()==="websocket"){
       this.sweep(Date.now());
       if(this.host.getWebSockets().length>=CAP+4)return fail("busy",429);
@@ -210,10 +275,11 @@ h1{font-size:clamp(23px,6vw,36px);line-height:1.16}p{color:#bccbd8}
 ol{list-style:none;padding:0;margin:32px 0}li{display:flex;justify-content:space-between;gap:14px;padding:14px 0;border-bottom:1px solid #344450}
 b{color:#67ebc8}button{background:#67ebc8;color:#101820;border:0;border-radius:10px;padding:14px 19px;font:inherit;font-weight:650;cursor:pointer}
 button:disabled{opacity:.55} #status{min-height:3em}</style>
-<main><small>AXAHUB / GARAGE 04</small><h1>Проверка синхронизации</h1>
+<main><small>AXAHUB / GARAGE 05</small><h1>Проверка синхронизации</h1>
 <p>Два тестовых игрока подключатся в отдельную комнату Cloudflare. Проверка не затрагивает игровые серверы Roblox.</p>
 <ol><li>Первое подключение<b>—</b></li><li>Бусик у второго игрока<b>—</b></li>
-<li>Общий урон от FPV<b>—</b></li><li>Обломки при позднем входе по HTTP<b>—</b></li><li>Выход из комнаты<b>—</b></li></ol>
+<li>Общий урон от FPV<b>—</b></li><li>Второе попадание в бусик<b>—</b></li>
+<li>Экипировка, стрельба и постройки<b>—</b></li><li>Обломки при позднем входе по HTTP<b>—</b></li><li>Выход из комнаты<b>—</b></li></ol>
 <button>Запустить проверку</button><p id="status" role="status"></p></main>
 <script>
 const button=document.querySelector("button"), marks=document.querySelectorAll("b"), statusLine=document.getElementById("status");
@@ -244,11 +310,21 @@ button.onclick=async()=>{
     await pause(120);
     b.send(msg(2,2,{a:0,z:1,d:{k:4,i:12,m:2,f:frame},e:{k:1,i:55,h,to:"1",slot:"v",id:11}}));
     await wait(()=>a.rows[1]?.v?.h && b.rows[1]?.v?.h);ok(2);
+    await pause(120);
+    b.send(msg(2,3,{a:0,z:1,d:{k:3,i:13,m:1,f:frame,fly:frame}}));
+    await wait(()=>a.rows[2]?.d?.i===13);await pause(120);
+    b.send(msg(2,4,{a:0,z:1,d:{k:3,i:13,m:2,f:frame},e:{k:1,i:56,h,to:"1",slot:"v",id:11}}));
+    await wait(()=>a.rows[1]?.v?.h2 && b.rows[1]?.v?.h2);ok(3);
+    await pause(120);
+    const kit={life:31,w:1,seq:1,bike:frame,gun:frame,house:{i:28,f:frame,cut:"1010"},
+      net:{i:29,f:frame,cut:"01"},shots:[{n:1,k:1,a:[0,1,3],z:[1,3,7]}]};
+    b.send(msg(2,5,{a:0,z:1,kit}));
+    await wait(()=>a.rows[2]?.kit?.house?.cut==="1010" && a.rows[2]?.kit?.shots?.[0]?.n===1);ok(4);
     const s=await post(msg(3,1,{a:0,z:1}));
-    if(!s.peers.some(r=>r.uid==="1" && r.state.v?.h))throw Error("Нет обломков");
-    ok(3);await post(msg(3,2));b.close();
-    await wait(()=>!a.rows[2] && !a.rows[3]);ok(4);
-    statusLine.textContent="Все 5 проверок прошли. Соединения WebSocket и HTTP работают в этом браузере.";
+    if(!s.peers.some(r=>r.uid==="1" && r.state.v?.h2))throw Error("Нет обломков");
+    ok(5);await post(msg(3,2));b.close();
+    await wait(()=>!a.rows[2] && !a.rows[3]);ok(6);
+    statusLine.textContent="Все 7 проверок прошли. Соединения WebSocket и HTTP работают в этом браузере.";
   }catch(e){statusLine.textContent="Проверка не завершена. "+e.message}
   finally{for(const s of sockets)s.close();button.disabled=false}
 };

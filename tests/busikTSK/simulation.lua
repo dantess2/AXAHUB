@@ -103,7 +103,7 @@ function methods:Destroy()self.Parent=nil self.dead=true for _,p in ipairs(self:
 function methods:GetPropertyChangedSignal()return signal()end
 function methods:Play()end
 function methods:Stop()end
-function methods:Move()end
+function methods:Move(v) self.command=v end
 Instance={new=obj}
 task={wait=function()end,spawn=function(fn)fn()end}
 workspace=obj("Workspace")
@@ -266,6 +266,15 @@ print("FPV touch turn + abort OK")
 selectKind(1)
 action()step(12)
 assert(hum.WalkSpeed==48 and own.a==1)
+keys[Enum.KeyCode.W]=true
+keys[Enum.KeyCode.A]=true
+keys[Enum.KeyCode.LeftControl]=true
+for i=1,16 do root.CFrame=cf(0,3,-i*.63) step(1) end
+assert(hum.command and math.abs(math.atan(-hum.command.X,-hum.command.Z)-own.v.f[5])>.10)
+keys={}
+root.CFrame=cf(0,3,0)
+step(9)
+print("Van handbrake drift OK")
 api.key("E")step(12)
 assert(hum.WalkSpeed==16 and own.a==0)
 root.CFrame=cf(-5.5,3,24)
@@ -276,6 +285,20 @@ step(50)
 assert(own.v.h and workspace:FindFirstChild("TCK_Wreck"))
 step(140)
 assert(workspace:FindFirstChild("TCK_Wreck") and not workspace:FindFirstChild("TCK_LocalFX"))
+local wreck=workspace:FindFirstChild("TCK_Wreck")
+assert(wreck:FindFirstChild("Embers") and wreck:FindFirstChild("Glass"))
+step(230)
+assert(wreck:FindFirstChild("Embers"))
+step(210)
+assert(not wreck:FindFirstChild("Embers") and wreck:FindFirstChild("Glass"))
+keys={}ui.geran_remove.cb()
+launch(4)step(25)
+keys[Enum.KeyCode.W]=true
+step(50)
+assert(own.v.h2 and wreck:FindFirstChild("Embers"))
+api.key("X")step(14)
+assert(wreck:FindFirstChild("Glass") and wreck:FindFirstChild("Roof"))
+print("Second hit, lasting debris, 15s fire + replay skip OK")
 user.CharacterRemoving:fire()
 assert(workspace:FindFirstChild("TCK_Wreck"))
 print("persistent van + WalkSpeed restore OK")
@@ -342,5 +365,173 @@ ui.local_uniform.cb()step(20)
 assert(#workspace:FindFirstChild("TCK_LocalUniform"):GetChildren()==6)
 ui.local_uniform.cb()step(10)
 print("replacement + R6 uniform OK")
+local function gear(name)
+    local button=assert(ui.kit_panel:FindFirstChild(name),name)
+    button.Activated:fire()
+end
+local click={UserInputType=Enum.UserInputType.MouseButton1}
+local function hold(n)
+    input.InputBegan:fire(click,false)
+    step(n)
+    input.InputEnded:fire(click)
+end
+cam.CFrame=cf(0,4,8)
+user.CameraMode=Enum.CameraMode.Classic
+input.MouseBehavior=Enum.MouseBehavior.Default
+hum.RigType="R15"
+root.CFrame=cf(0,3,0)
+hum.CameraOffset=v()
+gear("ak")step(15)
+assert(workspace:FindFirstChild("TCK_AK") and own.kit.w==1)
+assert(hum.CameraOffset.X>1.5)
+api.key("C")api.key("Z")step(22)
+assert(user.CameraMode==Enum.CameraMode.LockFirstPerson and math.abs(cam.FieldOfView-38.59)<.12)
+assert(hum.CameraOffset.X<.01)
+hold(148)
+step(14)
+assert(own.kit.seq==30 and own.kit.reload)
+step(72)
+assert(not own.kit.reload)
+api.key("C")
+hold(1)step(12)
+assert(own.kit.seq==31 and user.CameraMode==Enum.CameraMode.Classic)
+api.key("R")step(70)
+gear("off")step(12)
+assert(cam.FieldOfView==70 and not workspace:FindFirstChild("TCK_AK"))
+assert(hum.CameraOffset.Magnitude==0)
+print("AK 30-round mag, reload, 2x, first/third person and camera restore OK")
+gear("bike")step(12)
+assert(own.kit.bike and hum.WalkSpeed==61 and workspace:FindFirstChild("TCK_Pitbike"))
+keys[Enum.KeyCode.LeftShift]=true keys[Enum.KeyCode.W]=true
+gear("ak")hold(24)step(12)
+assert(own.kit.w==1 and own.kit.seq>31 and own.kit.bike[2]>1)
+keys={}api.key("E")step(12)
+assert(hum.WalkSpeed==16 and not own.kit.bike)
+gear("off")
+gear("gun")step(18)
+assert(own.kit.w==3 and own.kit.gun and root.Anchored)
+local before=own.kit.seq
+hold(1)step(50)
+assert(own.kit.seq==before+8)
+api.key("E")step(14)
+assert(not root.Anchored)
+print("Bike, wheelie, firing while riding and mounted salvo OK")
+gear("house")step(17)
+assert(own.kit.house and #workspace:FindFirstChild("TCK_Blockhouse"):GetChildren()>200)
+gear("rpg")step(14)
+cam.CFrame=cf(5,6,8)
+hold(1)step(50)
+assert(own.kit.house.cut:find('1') and own.kit.house.cut:find('0'))
+local cuts=own.kit.house.cut
+cam.CFrame=cf(-6,13,8)
+step(52)hold(1)step(40)
+assert(#cuts==#own.kit.house.cut and cuts~=own.kit.house.cut)
+gear("off")gear("remove")step(12)
+print("RPG + two partial building hits OK")
+gear("house")step(15)
+launch(4)step(25)
+keys[Enum.KeyCode.W]=true
+step(42)
+assert(own.kit.house.cut:find('1'))
+keys={}api.key("X")ui.geran_remove.cb()gear("remove")
+gear("net")step(14)
+launch(4)step(23)
+keys[Enum.KeyCode.Space]=true
+step(30)
+assert(own.kit.net.cut:find('1'))
+keys={}api.key("X")ui.geran_remove.cb()gear("remove")
+print("Drone contacts with walls and overhead mesh OK")
+cam.CFrame=cf(0,4,8)
+peerState={a=0,z=1,kit={life=91,w=1,seq=0},d={k=4,i=15,m=1,f=pose,fly={0,4,-21,0,0,0}}}
+other.Character:FindFirstChild("HumanoidRootPart").CFrame=cf(16,3,9)
+step(20)
+gear("ak")step(12)
+hold(1)step(14)
+assert(own.kit.shots[#own.kit.shots].s=="d")
+peerState.d=nil
+other.Character:FindFirstChild("HumanoidRootPart").CFrame=cf(0,3,-20)
+step(12)hold(1)step(14)
+local last=own.kit.shots[#own.kit.shots]
+assert(last.s=="user" and last.j==91 and last.u=="2")
+local oldLife=own.kit.life
+peerState.kit.seq=1
+peerState.kit.shots={{n=1,k=1,s="user",u="1",j=oldLife,a={0,4,-20},z={0,3,0}}}
+step(30)
+assert(own.kit.dead and own.kit.w==0 and workspace:FindFirstChild("TCK_Fallen"))
+step(214)
+assert(not own.kit.dead and own.kit.life~=oldLife and not workspace:FindFirstChild("TCK_Fallen"))
+peerState=nil
+print("Drone and player targeting, elimination, deduplication and respawn OK")
+step(15)
+root.CFrame=cf(0,3,0)
+launch(4)step(40)
+root.CFrame=cf(5.5,3,-14)
+keys[Enum.KeyCode.W]=true
+step(35)
+assert(own.kit.dead and own.d.m==2)
+keys={}api.key("X")step(210)
+ui.geran_remove.cb()
+peerState={a=0,z=1,kit={life=453,w=1,seq=0}}
+step(20)
+root.CFrame=cf(0,3,0)
+launch(4)step(35)
+local d=own.d
+peerState.kit.seq=1
+peerState.kit.shots={{n=1,k=1,s="d",u="1",j=d.i,a={0,4,-20},z={d.fly[1],d.fly[2],d.fly[3]}}}
+step(25)
+assert(own.d.m==2 and workspace:FindFirstChild("TCK_LocalFX"):FindFirstChild("Flash"))
+api.key("X")peerState=nil
+ui.geran_remove.cb()
+print("FPV self-hit and interception by another participant OK")
+
 for _,fn in ipairs(api.cleanup)do fn() end
 print("Cleanup OK")
+-- Run the real optional server relay with a mock clock and local RemoteFunction.
+if io.open("relay.lua","r") then
+    local stamp=100
+    local oldClock=os.clock
+    os.clock=function()return stamp end
+    game.ReplicatedStorage=obj("ReplicatedStorage")
+    players.PlayerRemoving=signal()
+    http.HttpEnabled=true
+    local bridge
+    task.wait=function()
+        bridge=game.ReplicatedStorage:FindFirstChild("AXAHUB_Garage4")
+        bridge.Parent=nil
+    end
+    dofile("relay.lua")
+    local otherHum=other.Character:FindFirstChildOfClass("Humanoid")
+    local hits=0
+    local function damage()hits=hits+1 end
+    hum.TakeDamage=damage
+    otherHum.TakeDamage=damage
+    other.Character:FindFirstChild("HumanoidRootPart").CFrame=cf(0,3,-20)
+    local function send(p,kit,d)
+        stamp=stamp+.25
+        bridge.OnServerInvoke(p,http:JSONEncode({state={kit=kit,d=d}}))
+    end
+    local function event(n,z)
+        return {life=11,w=1,seq=n,shots={{n=n,k=1,s="user",u="2",j=22,a={0,4,0},z={0,3,z}}}}
+    end
+    send(user,{life=11,seq=0,w=1})
+    send(user,event(1,-20))
+    assert(hits==0)
+    send(other,{life=22,seq=0,w=0})
+    send(user,event(2,-80))
+    assert(hits==0)
+    send(user,event(3,-20))
+    send(user,event(3,-20))
+    assert(hits==1)
+    local oldCast=workspace.Raycast
+    function workspace:Raycast()
+        return {Instance={IsDescendantOf=function()return false end}}
+    end
+    send(user,event(4,-20))
+    assert(hits==1)
+    workspace.Raycast=oldCast
+    send(user,{life=11,w=0,seq=4},{i=31,m=1,fly={0,5,-4,0,0,0}})
+    send(user,{life=11,w=0,seq=5,shots={{n=5,k=4,s="user",u="1",j=11,a={0,3,-1},z={0,3,0}}}},{i=31,m=2})
+    assert(hits==2)
+    os.clock=oldClock
+    print("Server relay gameplay checks OK")
+end
