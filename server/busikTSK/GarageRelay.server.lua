@@ -4,7 +4,7 @@ local Http=game:GetService("HttpService")
 local Players=game:GetService("Players")
 local Storage=game:GetService("ReplicatedStorage")
 local url="https://axahub-garage-v4.moseevskihnikita0.workers.dev/v4/batch"
-if not Http.HttpEnabled or game.JobId=="" or Storage:FindFirstChild("AXAHUB_Garage4") then return end
+if not Http.HttpEnabled or not game.JobId:find("[1-9a-fA-F]") or Storage:FindFirstChild("AXAHUB_Garage4") then return end
 local room=tostring(game.PlaceId)..":"..game.JobId
 local bridge=Instance.new("RemoteFunction")
 bridge.Name="AXAHUB_Garage4"
@@ -45,7 +45,33 @@ local function combat(player,c,state,now)
         if type(s)=="table" and type(s.n)=="number" and s.n>c.serial and s.n<=kit.seq then
             c.serial=s.n
             local a,z=vec(s.a),vec(s.z)
-            if a and z and s.s=="user" and type(s.u)=="string" and s.u:match("^%d+$") and #s.u<17 then
+            if a and z and s.k==4 then
+                -- Only the actual transition from a recent flight to the spent
+                -- launcher can create splash. Read its type from the old state.
+                local last=c.state and c.state.d
+                local d=state.d
+                local elapsed=now-(c.seen or 0)
+                if type(last)=="table" and type(d)=="table" and last.i==d.i and last.m==1 and d.m==2
+                    and (last.k==3 or last.k==4) and last.k==d.k and elapsed<1.3 then
+                    local origin=vec(last.fly)
+                    if origin and (origin-z).Magnitude<10+170*elapsed then
+                        local radius=last.k==3 and 16 or 6
+                        for victim,dest in pairs(clients) do
+                            if not dest.leave and dest.life and now-dest.at<3 then
+                                local target,tr,hum=actor(victim)
+                                if target then
+                                    local delta=tr.Position-z
+                                    delta=delta-Vector3.new(0,math.clamp(delta.Y,-2,2),0)
+                                    if delta.Magnitude<=radius then
+                                        if player==victim then hum.Health=0
+                                        else hum:TakeDamage(hum.MaxHealth) end
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            elseif a and z and s.s=="user" and type(s.u)=="string" and s.u:match("^%d+$") and #s.u<17 then
                 local victim=Players:GetPlayerByUserId(tonumber(s.u))
                 local dest=clients[victim]
                 local target,tr,hum
@@ -54,15 +80,7 @@ local function combat(player,c,state,now)
                 end
                 if tr and (tr.Position-z).Magnitude<=5 then
                     local origin,allowed
-                    if s.k==4 then
-                        local last=c.state and c.state.d
-                        local d=state.d
-                        if type(last)=="table" and type(d)=="table" and d.i==last.i and last.m==1 and d.m==2 then
-                            origin=vec(last.fly)
-                            local elapsed=now-(c.seen or 0)
-                            allowed=origin and elapsed<1.3 and (origin-z).Magnitude<10+170*elapsed
-                        end
-                    elseif (s.k==1 or s.k==2 or s.k==3) and player~=victim then
+                    if (s.k==1 or s.k==2 or s.k==3) and player~=victim then
                         local old=c.state and c.state.kit
                         local equipped=kit.w==s.k or (type(old)=="table" and old.w==s.k)
                         origin=root.Position+Vector3.new(0,1.2,0)
@@ -80,8 +98,7 @@ local function combat(player,c,state,now)
                             local function resolve()
                                 if clients[victim]==dest and not dest.leave and victim.Character==target
                                     and dest.life==s.j and hum.Parent and (tr.Position-z).Magnitude<6 then
-                                    if player==victim and s.k==4 then hum.Health=0
-                                    else hum:TakeDamage(hum.MaxHealth) end
+                                    hum:TakeDamage(hum.MaxHealth)
                                 end
                             end
                             if s.k==2 then task.delay(math.clamp((z-a).Magnitude/195,.09,3.8),resolve)

@@ -6,7 +6,7 @@ const json = (body,status=200) => Response.json(body,{status,headers:{"Cache-Con
 const fail = (error,status=400) => json({error},status);
 const uid = s => typeof s==="string" && /^[1-9]\d{0,15}$/.test(s);
 const session = s => typeof s==="string" && /^[a-f0-9-]{32,40}$/i.test(s);
-const room = s => typeof s==="string" && /^\d{1,17}:[a-f0-9-]{25,46}$/i.test(s);
+const room = s => typeof s==="string" && /[1-9a-f]/i.test(s.split(":")[1]||"") && /^\d{1,17}:[a-f0-9-]{25,46}$/i.test(s);
 const int = (n,l=1,h=2147483647) => Number.isSafeInteger(n) && n>=l && n<=h;
 const number = (v,h) => Number.isFinite(v) && Math.abs(v)<=h;
 const tuple = (a,n,limit) => Array.isArray(a) && a.length===n && a.every((v,i)=>number(v,i<3?1e6:limit));
@@ -38,21 +38,25 @@ function cleanKit(k){
     item[name]={i:p.i,f:p.f,cut:p.cut};
   }
   if(k.items){
-    if(!Array.isArray(k.items)||k.items.length>50)return null;
+    if(!Array.isArray(k.items)||k.items.length>60)return null;
     const ids=new Map(), counts=new Map();
     item.items=[];
     for(const o of k.items){
-      if(!o||!int(o.i)||ids.has(o.i)||!pose(o.f)||!["bike","gun","auto","house","net"].includes(o.k))return null;
+      if(!o||!int(o.i)||ids.has(o.i)||!pose(o.f)||!["bike","gun","auto","house","net","crate"].includes(o.k))return null;
       const n=(counts.get(o.k)||0)+1;
       if(n>10)return null;
       ids.set(o.i,o.k);counts.set(o.k,n);
       const q={i:o.i,k:o.k,f:o.f};
+      if(o.alt===true){
+        if(!["house","net"].includes(o.k))return null;
+        q.alt=true;
+      }
       if(o.c!==undefined){
         if(!["house","net"].includes(o.k)||typeof o.c!=="string"||!/^[a-f0-9]{1,200}$/.test(o.c))return null;
         q.c=o.c;
       }
       if(o.o===true&&o.k==="house")q.o=true;
-      if(o.x===true&&["bike","auto","gun"].includes(o.k))q.x=true;
+      if(o.x===true&&["bike","auto","gun","crate"].includes(o.k))q.x=true;
       if(o.t!==undefined){
         if(o.k!=="bike"||!number(o.t,.7))return null;
         q.t=o.t;
@@ -82,7 +86,7 @@ function cleanKit(k){
       const shot={n:s.n,k:s.k,a:s.a,z:s.z};
       if(s.k===4&&s.light===true)shot.light=true;
       if(s.s){
-        if(!["user","d","v","p","house","net","bike","gun","auto","door"].includes(s.s)||!uid(s.u)||!int(s.j))return null;
+        if(!["user","d","v","p","house","net","bike","gun","auto","door","crate"].includes(s.s)||!uid(s.u)||!int(s.j))return null;
         Object.assign(shot,{s:s.s,u:s.u,j:s.j});
       }
       if((s.k===5)!==(s.s==="door"))return null;
@@ -108,6 +112,10 @@ export function clean(x) {
     if (!r) { if(active)return null; continue }
     if (!int(r.i)||!pose(r.f)||!tuple(r.t,3,7)||r.t.some(n=>Math.abs(n)>7)) return null;
     const o=s[k]={i:r.i,f:r.f,t:r.t};
+    if (r.glass!==undefined){
+      if(k!=="v"||!int(r.glass,0,7))return null;
+      o.glass=r.glass;
+    }
     if (r.g===true && k==="p" && !active) o.g=true;
     if (r.h) {
       if (active || o.g || !hit(r.h) || dist(r.h,r.f)>18) return null;
@@ -125,6 +133,20 @@ export function clean(x) {
     if(d.m===1){
       if(s.a||!pose(d.fly)) return null;
       s.d.fly=d.fly;
+    }
+  }
+  if(x.fleet!==undefined){
+    if(!Array.isArray(x.fleet)||x.fleet.length>17)return null;
+    const ids=new Set([s.v?.i,s.p?.i,s.d?.i]);
+    const counts=[0,+!!s.v,+!!s.p,+(s.d?.k===3),+(s.d?.k===4)];
+    s.fleet=[];
+    for(const r of x.fleet){
+      if(!r||!int(r.k,1,4)||ids.has(r.i)||++counts[r.k]>5||r.g||r.fly||r.m===1)return null;
+      ids.add(r.i);
+      const slot=r.k===1?"v":r.k===2?"p":"d";
+      const parked=clean({a:0,z:s.z,[slot]:r})?.[slot];
+      if(!parked)return null;
+      s.fleet.push({...parked,k:r.k});
     }
   }
   if(x.e){
@@ -157,6 +179,11 @@ async function read(req,limit) {
     return JSON.parse(new TextDecoder().decode(bytes.subarray(0,length)));
   } catch {return}
 }
+function vehicle(state,k,id){
+  if(!state)return;
+  if(state[k]?.i===id)return state[k];
+  return state.fleet?.find(r=>r.k===(k==="v"?1:2)&&r.i===id);
+}
 function valid(m) {
   return uid(m?.uid)&&session(m.sid)&&int(m.seq)&&(m.leave===true||clean(m.state)!==null);
 }
@@ -179,6 +206,10 @@ export class Garage extends DurableObject {
       const state={...row.state};
       if(state.kit){state.kit={...state.kit};delete state.kit.shots}
       const saved={...row,state};
+      if(JSON.stringify(saved).length>1830&&state.fleet){
+        delete state.fleet;
+        state.partial=true;
+      }
       if(JSON.stringify(saved).length>1830&&state.kit?.items){
         delete state.kit.items;
         state.kit.partial=true;
@@ -224,20 +255,22 @@ export class Garage extends DurableObject {
     if(old?.ws && old.ws!==ws)close(old.ws,4002);
     const state=clean(m.state);
     // Keep an accepted hit until the owner actually replaces that vehicle.
-    for(const k of ["v","p"]){
-      const last=old?.state[k], next=state[k];
-      if(last?.h && last.i===next?.i){
+    for(const [k,next] of [["v",state.v],["p",state.p],
+      ...(state.fleet||[]).filter(r=>r.k<=2).map(r=>[r.k===1?"v":"p",r])]){
+      if(!next)continue;
+      const last=vehicle(old?.state,k,next.i);
+      if(last?.h){
         next.h=last.h;next.f=last.f;delete next.g;
         if(last.h2)next.h2=last.h2;
-        if(state.a===(k==="v"?1:2))state.a=0;
+        if(next===state[k]&&state.a===(k==="v"?1:2))state.a=0;
       }
     }
     const e=state.e, fresh=e && e.i!==old?.lastEvent;
-    const row={uid:m.uid,sid:m.sid,seq:m.seq,state,at:now,ws,
+    const row={uid:m.uid,sid:m.sid,room:ws?.deserializeAttachment()?.room,seq:m.seq,state,at:now,ws,
       lastEvent:e?.i??old?.lastEvent??0,eventAt:fresh?now:old?.eventAt??0};
     const changed=[row];
     if(fresh && e.to && e.to!==m.uid){
-      const target=this.peers.get(e.to), r=target?.state[e.slot];
+      const target=this.peers.get(e.to), r=vehicle(target?.state,e.slot,e.id);
       const drone=old?.state.d;
       // Only accept recent, nearby flights and the exact vehicle generation.
       if(r && (!r.h || (e.slot==="v" && !r.h2)) && r.i===e.id && drone?.m===1 && state.d?.i===drone.i &&
@@ -247,7 +280,7 @@ export class Garage extends DurableObject {
         else r.h=e.h;
         if(e.slot==="v" && drone.k===3)r.h2=e.h;
         delete r.g;
-        if(target.state.a===(e.slot==="v"?1:2))target.state.a=0;
+        if(target.state[e.slot]===r && target.state.a===(e.slot==="v"?1:2))target.state.a=0;
         this.save(target);changed.push(target);
       } else {
         delete e.to;delete e.id;delete e.slot;
@@ -260,13 +293,13 @@ export class Garage extends DurableObject {
     return 200;
   }
   async fetch(req){
-    if(new URL(req.url).pathname==="/health")return json({protocol:4,room:"ready",limit:CAP,equipment:6});
+    if(new URL(req.url).pathname==="/health")return json({protocol:4,room:"ready",limit:CAP,equipment:7});
     if(req.headers.get("Upgrade")?.toLowerCase()==="websocket"){
       this.sweep(Date.now());
       if(this.host.getWebSockets().length>=CAP+4)return fail("busy",429);
       const [client,server]=Object.values(new WebSocketPair());
       this.host.acceptWebSocket(server);
-      server.serializeAttachment({opened:Date.now()});
+      server.serializeAttachment({opened:Date.now(),room:new URL(req.url).searchParams.get("room")});
       if(!await this.host.storage.getAlarm())await this.host.storage.setAlarm(Date.now()+TTL);
       return new Response(null,{status:101,webSocket:client});
     }
@@ -284,7 +317,7 @@ export class Garage extends DurableObject {
     let m;
     try{if(typeof data==="string"&&data.length<=LIMIT)m=JSON.parse(data)}catch{}
     const prev=ws.deserializeAttachment();
-    if(!valid(m)||(prev?.uid&&(m.uid!==prev.uid||m.sid!==prev.sid)))return close(ws,4003);
+    if(!valid(m)||(prev?.room&&m.room!==prev.room)||(prev?.uid&&(m.uid!==prev.uid||m.sid!==prev.sid)))return close(ws,4003);
     const status=this.update(m,ws,Date.now());
     if(status>=400||m.leave)close(ws,status===409?4009:status===429?4029:1000);
   }
@@ -317,11 +350,11 @@ h1{font-size:clamp(23px,6vw,36px);line-height:1.16}p{color:#bccbd8}
 ol{list-style:none;padding:0;margin:32px 0}li{display:flex;justify-content:space-between;gap:14px;padding:14px 0;border-bottom:1px solid #344450}
 b{color:#67ebc8}button{background:#67ebc8;color:#101820;border:0;border-radius:10px;padding:14px 19px;font:inherit;font-weight:650;cursor:pointer}
 button:disabled{opacity:.55} #status{min-height:3em}</style>
-<main><small>AXAHUB / GARAGE 06</small><h1>Проверка синхронизации</h1>
+<main><small>AXAHUB / GARAGE 07</small><h1>Проверка синхронизации</h1>
 <p>Два тестовых игрока подключатся в отдельную комнату Cloudflare. Проверка не затрагивает игровые серверы Roblox.</p>
 <ol><li>Первое подключение<b>—</b></li><li>Бусик у второго игрока<b>—</b></li>
 <li>Общий урон от FPV<b>—</b></li><li>Второе попадание в бусик<b>—</b></li>
-<li>Экипировка, стрельба и постройки<b>—</b></li><li>Обломки при позднем входе по HTTP<b>—</b></li><li>50 объектов и дверь дома<b>—</b></li><li>Передача 50 объектов из HTTP в WebSocket<b>—</b></li><li>Выход из комнаты<b>—</b></li></ol>
+<li>Экипировка, стрельба и постройки<b>—</b></li><li>Обломки при позднем входе по HTTP<b>—</b></li><li>60 объектов и дверь дома<b>—</b></li><li>Передача 60 объектов из HTTP в WebSocket<b>—</b></li><li>Выход из комнаты<b>—</b></li></ol>
 <button>Запустить проверку</button><p id="status" role="status"></p></main>
 <script>
 const button=document.querySelector("button"), marks=document.querySelectorAll("b"), statusLine=document.getElementById("status");
@@ -365,18 +398,20 @@ button.onclick=async()=>{
     const s=await post(msg(3,1,{a:0,z:1}));
     if(!s.peers.some(r=>r.uid==="1" && r.state.v?.h2))throw Error("Нет обломков");
     ok(5);await pause(240);
-    const items=["house","net","bike","gun","auto"].flatMap((k,j)=>
+    const items=["house","net","bike","gun","auto","crate"].flatMap((k,j)=>
       Array.from({length:10},(_,i)=>({k,i:1+j*10+i,f:frame,...(k==="house"?{o:true,c:"1".repeat(170)}:{})})));
-    b.send(msg(2,6,{a:0,z:1,kit:{life:55,seq:0,w:1,items,riding:21}}));
-    await wait(()=>a.rows[2]?.kit?.items?.length===50);
+    items[0].alt=true;items[50].x=true;
+    const fleet=Array.from({length:5},(_,i)=>({k:1,i:100+i,f:frame,t:[0,0,0],glass:i}));
+    b.send(msg(2,6,{a:0,z:1,fleet,kit:{life:55,seq:0,w:1,items,riding:21}}));
+    await wait(()=>a.rows[2]?.kit?.items?.length===60);
     const snapshot=await post(msg(3,2,{a:0,z:1}));
     const remote=snapshot.peers.find(p=>p.uid==="2")?.state.kit;
-    if(!a.rows[2].kit.items[0].o||remote?.items?.length!==50||remote?.riding!==21)throw Error("Проверка снимка HTTP");
+    if(a.rows[2].fleet?.[4]?.glass!==4||!remote?.items[50].x||!remote.items[0].alt||!a.rows[2].kit.items[0].o||remote?.items?.length!==60||remote?.riding!==21)throw Error("Проверка снимка HTTP");
     await pause(240);
     ok(6);
     const reverse=await post(msg(3,3,{a:0,z:1,kit:{life:56,seq:0,w:1,items,riding:21}}));
-    if(reverse.peers.find(p=>p.uid==="3")?.state.kit?.items?.length!==50)throw Error("HTTP не принял сцену");
-    await wait(()=>a.rows[3]?.kit?.items?.length===50 && b.rows[3]?.kit?.riding===21);
+    if(reverse.peers.find(p=>p.uid==="3")?.state.kit?.items?.length!==60)throw Error("HTTP не принял сцену");
+    await wait(()=>a.rows[3]?.kit?.items?.length===60 && b.rows[3]?.kit?.riding===21);
     ok(7);await post(msg(3,4));b.close();
     await wait(()=>!a.rows[2] && !a.rows[3]);ok(8);
     statusLine.textContent="Все 9 проверок прошли. Соединения WebSocket и HTTP работают в этом браузере.";

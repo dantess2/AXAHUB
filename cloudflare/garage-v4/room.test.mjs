@@ -164,3 +164,68 @@ test("one Geran hit breaks both van stages and survives an outdated owner update
   assert.deepEqual(owner.v.h2,h);
   assert.equal(owner.a,0);
 });
+
+test("v7 full garage, independent limits, crate, alternate structures, parked and spent launchers",()=>{
+  const state=loaded();
+  state.kit.items.push(...Array.from({length:10},(_,i)=>({k:"crate",i:70+i,x:true,f:frame})));
+  state.kit.items[1].alt=state.kit.items[12].alt=true;
+  const fleet=[1,2,3,4].flatMap(k=>Array.from({length:5},(_,i)=>({
+    i:100+10*k+i,k,f:frame,...(k<3?{t:[0,0,0]}:{m:i%2?2:0})
+  })));
+  state.v={...fleet[0],glass:5};
+  state.p=fleet[5];
+  state.d=fleet[10];
+  state.fleet=fleet.filter(r=>![110,120,130].includes(r.i));
+  const checked=clean(state);
+  assert.equal(checked.kit.items.length,60);
+  assert.ok(checked.kit.items[1].alt && checked.kit.items[12].alt && checked.kit.items[50].x);
+  assert.equal(checked.v.glass,5);
+  assert.equal(checked.fleet.length,17);
+  for(const x of [{...state.v,glass:8},{...state.d,m:1,fly:frame},{...state.p,g:true},
+    {...state.v,i:999},{...state.d,i:999},{...state.d,i:888,k:5}]){
+    assert.equal(clean({...state,fleet:[...state.fleet.slice(0,-1),x]}),null);
+  }
+  assert.equal(clean({...state,v:{...state.v,glass:12}}),null);
+  assert.equal(clean({...state,kit:{...state.kit,items:[{i:8,k:"crate",alt:true,f:frame}]}}),null);
+  const a=ws(),b=ws(),g=new Garage({getWebSockets:()=>[]});
+  g.update(msg("1",state),a,1000);
+  assert.ok(a.a.state.partial && a.a.state.kit.partial);
+  g.update(msg("2",state),b,1200);
+  assert.equal(b.sent.peers[0].state.fleet.length,17);
+  assert.equal(b.sent.peers[1].state.kit.items.length,60);
+});
+test("a parked van takes a hit without ejecting a driver from another van",()=>{
+  const g=new Garage({getWebSockets:()=>[]});
+  const player=()=>({...van(),fleet:[{...van().v,i:66,k:1}]});
+  g.update(msg("1",player()),null,1000);
+  g.update(msg("2",drone(1)),null,1010);
+  g.update(msg("2",{...drone(2),e:{k:1,i:2,h,to:"1",slot:"v",id:66}},2),null,1210);
+  let state=g.peers.get("1").state;
+  assert.equal(state.a,1);
+  assert.ok(state.fleet[0].h && !state.v.h);
+  const swapped=player();
+  swapped.v.i=66;swapped.fleet[0].i=11;
+  g.update(msg("1",swapped,2),null,1450);
+  state=g.peers.get("1").state;
+  assert.ok(state.v.h && !state.fleet[0].h);
+  assert.equal(state.a,0);
+});
+test("same place but different JobId, zero JobId and WebSocket room mismatch",async()=>{
+  const rooms=new Map();
+  const env={ROOMS:{getByName(k){
+    if(!rooms.has(k))rooms.set(k,new Garage({getWebSockets:()=>[]}));
+    return {fetch:(url,init)=>rooms.get(k).fetch(new Request(url,init))};
+  }}};
+  const room="19:"+"f".repeat(32);
+  const row=msg("1",van());
+  const post=(id,m)=>worker.fetch(new Request("https://unit/v4/state",{method:"POST",
+    headers:{"content-type":"application/json"},body:JSON.stringify({...m,room:id})}),env);
+  assert.equal((await post(room,row)).status,200);
+  const other="19:"+"a".repeat(32);
+  assert.deepEqual((await (await post(other,msg("2",van()))).json()).peers.map(p=>p.uid),["2"]);
+  assert.equal((await post("19:"+"0".repeat(32),row)).status,400);
+  const socket=ws();socket.a={room};socket.close=code=>socket.code=code;
+  rooms.get(room).webSocketMessage(socket,JSON.stringify({...msg("3",van()),room:other}));
+  assert.equal(socket.code,4003);
+  assert.equal(rooms.get(room).peers.size,1);
+});
