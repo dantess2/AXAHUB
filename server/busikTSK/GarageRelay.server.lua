@@ -11,6 +11,7 @@ bridge.Name="AXAHUB_Garage71"
 local clients={}
 local lastInput={}
 local reply,lastOK=nil,-100
+local noChanges='{"v":4,"full":false,"peers":[]}'
 local function joined(player)
     local c={uid=tostring(player.UserId),sid=Http:GenerateGUID(false),seq=0,at=-10}
     clients[player]=c
@@ -127,7 +128,10 @@ bridge.OnServerInvoke=function(player,body)
     -- A delayed invocation cannot rejoin a departed session or stop a newer one.
     if prev and prev.sid==m.sid and m.seq<=prev.seq then return end
     if m.leave==true and (not c or c.source~=m.sid) then return end
-    if c and m.leave~=true and now-c.at<.12 and not c.leave then return end
+    -- Two valid polls may arrive close together after network jitter. A nil
+    -- reply triggers a full reconnect delay, longer than the shot history.
+    -- Acknowledge without applying the early state or sending a full snapshot.
+    if c and m.leave~=true and now-c.at<.12 and not c.leave then return noChanges end
     lastInput[player]={sid=m.sid,seq=m.seq}
     c=c or joined(player)
     if c.leave or c.source~=m.sid or now-c.at>3 then
@@ -141,7 +145,7 @@ bridge.OnServerInvoke=function(player,body)
     c.state=not c.leave and m.state or nil
     c.dirty=true
     if reply and now-lastOK<3 then return reply end
-    return '{"v":4,"full":false,"peers":[]}'
+    return noChanges
 end
 Players.PlayerRemoving:Connect(function(player)
     lastInput[player]=nil

@@ -975,10 +975,10 @@ if io.open("relay.lua","r") then
     otherHum.TakeDamage=damage
     other.Character:FindFirstChild("HumanoidRootPart").CFrame=cf(0,3,-20)
     local seq=0
-    local function send(p,kit,d,enabled)
-        stamp=stamp+.25
+    local function send(p,kit,d,enabled,elapsed)
+        stamp=stamp+(elapsed or .25)
         seq=seq+1
-        bridge.OnServerInvoke(p,http:JSONEncode({state={kit=kit,d=d},seq=seq,sid=string.rep("b",32),sync=enabled~=false,leave=kit==nil}))
+        return bridge.OnServerInvoke(p,http:JSONEncode({state={kit=kit,d=d},seq=seq,sid=string.rep("b",32),sync=enabled~=false,leave=kit==nil}))
     end
     local function event(n,z)
         return {life=11,w=1,seq=n,shots={{n=n,k=1,s="user",u="2",j=22,a={0,4,0},z={0,3,z}}}}
@@ -990,6 +990,8 @@ if io.open("relay.lua","r") then
     send(other,{life=22,seq=0,w=0})
     send(user,event(2,-80))
     assert(hits==0)
+    local early=send(user,event(3,-20),nil,true,.08)
+    assert(early=='{"v":4,"full":false,"peers":[]}' and hits==0,"jitter must not trigger reconnect or damage")
     send(user,event(3,-20))
     send(user,event(3,-20))
     assert(hits==1)
