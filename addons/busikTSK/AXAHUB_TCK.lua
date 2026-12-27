@@ -1,7 +1,8 @@
--- busikTSK / Garage 3.0  •  AXAHUB API 9
+-- busikTSK / Garage 3.1  •  AXAHUB API 9
 -- Выбери транспорт, нажми «Сесть». E — выход / посадка рядом с транспортом.
 -- Самолёт: W/S — тяга и тормоз, A/D — курс, Space/Ctrl — вверх и вниз.
 -- E в воздухе — автопосадка с выходом. Повторное E отменяет посадку.
+-- Звук: H — клаксон бусика. Громкость аддона сохраняется в гараже.
 -- Герань: F рядом с установкой → R. WASD, Пробел/Ctrl, ПКМ. C — вид, V — помехи, X — выход.
 -- Форма и полёт Герани локальные. Вещи остаются у игрока.
 -- Локальная графика. Для полёта нужны разрешённые игрой перемещения персонажа.
@@ -1544,6 +1545,230 @@ local function damp(value,target,rate,dt)
     return value+(target-value)*(1-math.exp(-rate*dt))
 end
 
+-- Roblox Creator Store sound effects. IDs stay strings (some exceed 14 digits).
+-- One local voice per cue, with a second asset for critical sounds. No shared
+-- SoundService settings, remote requests, polling coroutines or delayed callbacks.
+local sounds={
+    --                 asset ID            level loop   fallback ID
+    click=       {"9119730203",           .19, false, "9120103801"},
+    relay=       {"9120103801",           .29, false, "9119730203"},
+    fabric=      {"9113823112",           .39, false, "89324614728402"},
+    latch=       {"9125626478",           .40, false, "9116534247"},
+    chime=       {"8152502771",           .19, false, "121104674827837"},
+    door=        {"132829634734801",      .47, false, "9114151207"},
+    handle=      {"9120375852",           .28, false, "9120103801"},
+    ignition=    {"5830481291",           .44},
+    diesel=      {"93894279029996",       .46, true,  "6667206753"},
+    drive=       {"6667206505",           .40, true,  "127337768162638"},
+    brake=       {"100629505985705",      .25, false, "109856529704837"},
+    horn=        {"9120385543",           .55},
+    touchdown=   {"9116534247",           .37, false, "9125626478"},
+    propeller=   {"9061990302",           .52, true,  "6667206432"},
+    wind=        {"6110983692",           .32, true,  "108780908532387"},
+    launch=      {"9126229490",           .50, false, "9126229124"},
+    drone=       {"114037851906101",      .37, true,  "9061990302"},
+    piston=      {"6667206432",           .29, true,  "6667206505"},
+    static=      {"8028069841",           .23, true,  "4498107260"},
+    impact=      {"9120705982",           .50, false, "9126229490"},
+    boom=        {"9117876319",           .73, false, "9125402735"},
+    fragments=   {"9125664415",           .31, false, "9116546325"}
+}
+local soundSets={
+    {"door","handle","ignition","diesel","drive","brake","horn","wind"},
+    {"ignition","propeller","wind","touchdown"},
+    {"launch","drone","piston","wind","static","impact","boom","fragments"}
+}
+local function garageAudio(api,volume)
+    local self={volume=volume}
+    local folder,voices,playing=nil,{},{}
+    local clock=0
+    local provider
+    pcall(function() provider=game:GetService("ContentProvider") end)
+    local function stop(v)
+        playing[v]=nil
+        v.pending,v.started,v.gain=nil,false,0
+        if v.sound then
+            pcall(function()
+                v.sound.Volume=0
+                v.sound:Stop()
+            end)
+        end
+    end
+    local function build(key)
+        local def=sounds[key]
+        if not folder then folder=make("Folder",workspace,{Name="TCK_LocalAudio"}) end
+        local s=make("Sound",folder,{Name=key,SoundId="rbxassetid://"..def[1],
+            Looped=def[3] or false,Volume=0})
+        local v={key=key,sound=s,def=def,gain=0,rate=1,requested=clock}
+        if key=="drone" or key=="wind" or key=="piston" or key=="diesel" then
+            pcall(function()
+                v.eq=make("EqualizerSoundEffect",s,{HighGain=key=="wind" and -5 or -2,
+                    MidGain=key=="wind" and -3 or 0,LowGain=key=="diesel" and 2 or 0})
+            end)
+        end
+        return v
+    end
+    local function voice(key)
+        if self.closed or self.volume==0 then return end
+        local v=voices[key]
+        if v==nil then
+            local ok,result=pcall(build,key)
+            v=ok and result or false
+            voices[key]=v
+        end
+        return v
+    end
+    -- Start loading when the model is selected, never from a blocking input handler.
+    local function backup(v)
+        if v.def[4] and not v.backup then
+            v.backup=true
+            v.sound.SoundId="rbxassetid://"..v.def[4]
+            v.started=false
+        end
+    end
+    local function warm(keys)
+        local batch,byId={},{}
+        for _,key in ipairs(keys) do
+            local v=voice(key)
+            if v and not v.warmed then
+                v.warmed=true
+                table.insert(batch,v.sound)
+                byId[v.sound.SoundId]=v
+            end
+        end
+        if provider and #batch>0 then
+            api:Spawn(function()
+                if self.closed then return end
+                pcall(function()
+                    provider:PreloadAsync(batch,function(id,status)
+                        if self.closed or status~=Enum.AssetFetchStatus.Failure then return end
+                        local v=byId[id]
+                        if v and not v.sound.IsLoaded then backup(v) end
+                    end)
+                end)
+            end)
+        end
+    end
+    function self:prepare(kind)
+        warm({"click","relay","chime","latch","fabric"})
+        warm(soundSets[kind])
+    end
+    -- A late click or launch is worse than a missed cue. Pending events expire
+    -- quickly and are discarded on exit, death, mute or addon unload.
+    function self:one(key,gain,rate,delay,length)
+        local v=voice(key)
+        if not v or (v.cooldown and clock<v.cooldown) then return end
+        v.cooldown=clock+(key=="horn" and .85 or key=="brake" and 1.15 or .06)
+        if playing[v] then stop(v) end
+        v.pending=clock+(delay or 0)
+        v.expire=v.pending+(key=="click" and .18 or .44)
+        v.length=length
+        v.gain,v.rate=gain or 1,rate or 1
+        playing[v]=true
+    end
+    local function loop(key,gain,rate,dt,high)
+        local v=voice(key)
+        if not v then return end
+        v.gain=damp(v.gain,gain,11,dt)
+        v.rate=damp(v.rate,rate,8,dt)
+        if v.eq and high then v.high=high end
+        if v.gain>.002 then playing[v]=true
+        elseif playing[v] then stop(v) end
+    end
+    function self:stop()
+        for v in pairs(playing) do stop(v) end
+    end
+    function self:destroy()
+        self.closed=true
+        self:stop()
+        if folder then folder:Destroy() folder=nil end
+    end
+    function self:set(level,kind)
+        self.volume=level
+        if level==0 then self:stop()
+        else self:prepare(kind) self:one("click") end
+    end
+    local function updateVoice(v)
+        local s=v.sound
+        if v.pending and clock>v.expire then stop(v) return end
+        if s.IsLoaded==false then
+            if clock-v.requested>3 then backup(v) end
+            return
+        end
+        local fade=1
+        if v.pending then
+            if clock<v.pending then return end
+            v.pending=nil
+            v.ends=v.length and (clock+v.length)
+        elseif not v.def[3] then
+            if not s.IsPlaying or (v.ends and clock>=v.ends) then stop(v) return end
+            if v.ends then fade=clamp((v.ends-clock)/.16,0,1) end
+        end
+        if v.high and v.eq then v.eq.HighGain=v.high end
+        s.PlaybackSpeed=clamp(v.rate,.5,2)
+        s.Volume=self.volume*v.def[2]*v.gain*fade
+        if not v.started then
+            s:Play()
+            v.started=true
+        end
+    end
+    local function van(m,dt)
+        local speed=abs(m.speed)
+        local load=clamp(speed/19,0,1)
+        local running=clamp((m.audioAge-.38)/.78,0,1)
+        loop("diesel",running*(.90-.63*load),.92+.40*load,dt)
+        loop("drive",running*load,.62+load*.52+clamp((speed-m.lastSpeed)*.04,-.11,.12),dt)
+        loop("wind",.31*load*load,.58+.45*load,dt,-14)
+        if m.brake>0 and not m.braking and m.lastSpeed>9 then
+            self:one("brake",clamp(m.lastSpeed/20,.32,1),.94,0,.68)
+        end
+        if m.speed< -1.5 and clock>=m.reverseAt then
+            self:one("chime",.78,.85)
+            m.reverseAt=clock+.95
+        end
+        m.braking=m.brake>0
+        m.lastSpeed=speed
+    end
+    local function plane(m,dt)
+        local airspeed=clamp(m.speed/54,0,1)
+        local rpm=clamp(.76*airspeed+.24*abs(m.lift)/19,0,1)
+        loop("propeller",clamp(m.audioAge/.85,0,1)*(.51+.47*rpm),.64+.81*rpm,dt)
+        loop("wind",clamp(airspeed*.74+math.max(0,abs(m.lift)-.7)/60,0,1),.74+airspeed*.61,dt,-5)
+    end
+    local function geran(f,dt)
+        if f.shot then return end
+        local power=clamp(f.speed/101,0,1)
+        local external=f.chase
+        local interference=not f.clean and not external
+        local glitch=interference and f.t<f.glitchUntil
+        local tone=external and -1 or (interference and -8 or -3)
+        local presence=glitch and .28 or (external and 1 or .73)
+        local rpm=.64+power*.69+math.sin(f.t*9)*.009
+        loop("drone",presence,rpm,dt,tone)
+        loop("piston",presence*(.55+power*.45),.79+.67*power,dt,tone)
+        loop("wind",(.12+power*.8)*(external and .65 or 1),.69+power*.78,dt,external and -3 or -7)
+        loop("static",interference and (glitch and 1 or .055+.39*(1-f.signal)) or 0,1,dt)
+    end
+    function self:step(dt,m,f)
+        if self.closed or self.volume==0 then return end
+        clock=clock+dt
+        if f then geran(f,dt)
+        elseif m then
+            m.audioAge=m.audioAge+dt
+            if m.flight then plane(m,dt) else van(m,dt) end
+        end
+        for v in pairs(playing) do
+            local ok=pcall(updateVoice,v)
+            if not ok then
+                stop(v)
+                voices[v.key]=false
+            end
+        end
+    end
+    return self
+end
+
+
 local function wheelPose(rig,base,spin,steer,pitch,roll)
     local pivot=1.37*rig.scale
     rig.body:PivotTo(base*CF(0,pivot,0)*A(pitch,0,roll)*CF(0,-pivot,0))
@@ -2030,7 +2255,8 @@ end
 -- Keep the aircraft in the first frames of the outside shot.
 local function burst(f)
     local fx=f.fx
-    if f.sound then pcall(function() f.sound:Play() end) end
+    f.audio:one("boom",1,.94,0,2.18)
+    f.audio:one("fragments",.79,1.08,.12,1.68)
     local source=piece(fx,"Flash",rgb(255,222,140),CF(f.impact),V(.18,.18,.18),neon,Enum.PartType.Ball)
     f.glow=source
     f.light=make("PointLight",source,{Brightness=13,Range=32,Color=rgb(255,172,78),Shadows=false})
@@ -2131,6 +2357,8 @@ local function clearEye(f,origin,offset)
 end
 local function impact(f,ui,hit,rig)
     f.shot=0
+    f.audio:stop()
+    f.audio:one("impact",.78,1.06,0,.81)
     f.normal=hit.Normal
     f.impact=hit.Position+hit.Normal*.28
     ui.hud.Visible=false
@@ -2214,7 +2442,7 @@ local function pilotView(f,ui,tr,dt)
 end
 
 
-local function remoteControl(api,user,input,tr,avatar,filters,ground,overlap,buttons,getGui,occupied)
+local function remoteControl(api,user,input,tr,avatar,filters,ground,overlap,buttons,getGui,occupied,audio)
     local self={clean=false}
     local ui
     local function warnUser(ru,en) api:Notify(tr(ru,en),"warning") end
@@ -2237,6 +2465,7 @@ local function remoteControl(api,user,input,tr,avatar,filters,ground,overlap,but
             f.cam.CameraType=f.oldType
         end
         if f.fx then f.fx:Destroy() end
+        audio:stop()
         ui.hud.Visible=false
         ui.replay.Visible=false
         ui.held={}
@@ -2307,6 +2536,7 @@ local function remoteControl(api,user,input,tr,avatar,filters,ground,overlap,but
         self:clear()
         self.rig=nextRig
         nextRig.root.Parent=workspace
+        audio:one("latch",.97,.92)
     end
     local function open()
         if not self:near() then
@@ -2314,6 +2544,7 @@ local function remoteControl(api,user,input,tr,avatar,filters,ground,overlap,but
         end
         fitPanel(ui,workspace.CurrentCamera)
         self.open=true
+        audio:one("chime")
         ui.note.Text=self.rig.spent and tr("Установка пуста","Launcher empty") or tr("Готова к запуску","Ready to launch")
         ui.launch.Text=self.rig.spent and tr("Новая установка","New launcher") or tr("ЗАПУСК    /    R","LAUNCH    /    R")
         ui.card.Visible=true
@@ -2347,11 +2578,10 @@ local function remoteControl(api,user,input,tr,avatar,filters,ground,overlap,but
             f.color=make("ColorCorrectionEffect",cam,{Name="Downlink",TintColor=rgb(211,237,225),
                 Saturation=-.48,Contrast=.13,Enabled=not self.clean})
         end)
-        -- Optional Roblox sound effect. No wait on asset loading or permissions.
-        pcall(function()
-            f.sound=make("Sound",f.fx,{Name="Impact",SoundId="rbxassetid://138186576",
-                Volume=.65,PlaybackSpeed=.87})
-        end)
+        f.audio=audio
+        audio:stop()
+        audio:one("relay",1.18,.88)
+        audio:one("launch",1,.80,.045,1.22)
         self.rig.led.Color=amber
         ui.hud.Visible=true
         pilotView(f,ui,tr,1)
@@ -2359,12 +2589,16 @@ local function remoteControl(api,user,input,tr,avatar,filters,ground,overlap,but
     local function process(key)
         local f=self.flight
         if f then
-            if key=="abort" then finish()
-            elseif not f.shot and key=="view" then f.chase=not f.chase
-            elseif not f.shot and key=="filter" then self.clean=not self.clean f.clean=self.clean end
-        elseif key=="close" or (key=="panel" and self.open) then closeCard()
+            if key=="abort" then finish() audio:one("chime",.78,.76)
+            elseif not f.shot and key=="view" then f.chase=not f.chase audio:one("click",1,1.08)
+            elseif not f.shot and key=="filter" then
+                self.clean=not self.clean
+                f.clean=self.clean
+                audio:one("relay",.72,f.clean and .88 or 1.08)
+            end
+        elseif key=="close" or (key=="panel" and self.open) then closeCard() audio:one("click",1,.84)
         elseif not occupied() then
-            if key=="remove" then self:clear()
+            if key=="remove" then self:clear() audio:one("latch",.86,1.17)
             elseif key=="launch" then launch()
             elseif key=="deploy" then deploy()
             elseif key=="panel" then open() end
@@ -2440,8 +2674,12 @@ local function init(api)
     local size=sizes[saved.garageSize] and saved.garageSize or 1
     local striped=saved.striped==true
     local headlights=saved.lights~=false
+    local levels={0,.25,.5,.75,1}
+    local volume=levels[saved.soundLevel] and saved.soundLevel or 4
+    local audio=garageAudio(api,levels[volume])
+    local hornButton
     local function save()
-        api:SaveData("garage",{striped=striped,lights=headlights,garageSize=size,vehicle=selected})
+        api:SaveData("garage",{striped=striped,lights=headlights,garageSize=size,vehicle=selected,soundLevel=volume})
     end
     local function scale(kind)
         return sizes[size]*(kind==1 and (.395/.28) or 1)
@@ -2481,6 +2719,7 @@ local function init(api)
     end
     local function buttons()
         if not action then return end
+        if hornButton then hornButton.Visible=active~=nil and active.kind==1 and volume>1 end
         local drone=selected==3
         local deployed=remote and remote.rig~=nil
         local flying=remote and remote.flight~=nil
@@ -2536,7 +2775,7 @@ local function init(api)
         return workspace:Raycast(p,-UP*len,ray)
     end
     remote=remoteControl(api,user,input,tr,avatar,filters,ground,overlap,buttons,
-        function() return gui end,function() return closed or active~=nil end)
+        function() return gui end,function() return closed or active~=nil end,audio)
     local function dress()
         if active then undress() return end
         local char=user.Character
@@ -2599,6 +2838,7 @@ local function init(api)
     local function stopMotion()
         local m=motion
         active,motion=nil,nil
+        audio:stop()
         release()
         if not m then return end
         if m.minZoom and user.CameraMinZoomDistance==m.zoom then user.CameraMinZoomDistance=m.minZoom end
@@ -2624,6 +2864,7 @@ local function init(api)
     api:AddCleanup(function()
         closed=true
         clear()
+        audio:destroy()
         dispose(display)
         if gui then gui:Destroy() end
     end)
@@ -2641,6 +2882,12 @@ local function init(api)
         rig.spin=m.spin
         parkModel(rig)
         stopMotion()
+        if rig.kind==1 then
+            audio:one("handle",.84,1.1,0,.43)
+            audio:one("door",.9,.94,.33)
+        else
+            audio:one("fabric",.75,.93)
+        end
         m.root.CFrame=dest
         m.root.AssemblyLinearVelocity=ZERO
         m.root.AssemblyAngularVelocity=ZERO
@@ -2648,12 +2895,13 @@ local function init(api)
     end
     local function requestExit()
         local m=motion
-        if m.landing then m.landing=false buttons() return end
+        if m.landing then m.landing=false audio:one("chime",.85,.78) buttons() return end
         local feet=height(m.hum,m.root,m.char)
         local hit=ground(m.root.Position,feet+.32)
         if not hit or hit.Normal.Y<.66 or (m.flight and (m.speed>1 or abs(m.lift)>.8)) then
             if m.flight then
                 m.landing=true
+                audio:one("chime",1,1.13)
                 buttons()
             else
                 api:Notify(tr("Выйти можно на ровной земле.","Exit on level ground."),"info")
@@ -2799,6 +3047,11 @@ local function init(api)
         local nextAir=not alt or alt>.32 or m.speed>1 or abs(m.lift)>.8
         if m.air~=nextAir then m.air=nextAir buttons() end
         m.alt=alt
+        if alt and alt>1.3 then m.wasFlying=true end
+        if m.wasFlying and alt and alt<.28 then
+            m.wasFlying=false
+            audio:one("touchdown",clamp(.5+abs(m.lift)*.035,.5,1),.87,0,1.25)
+        end
         local liftFactor=alt and clamp(alt/3,0,1) or 1
         m.pitch=damp(m.pitch,clamp(m.lift*.017,-.25,.32)*liftFactor,6,dt)
         m.roll=damp(m.roll,m.turn*.44*liftFactor,6,dt)
@@ -2896,6 +3149,7 @@ local function init(api)
             TextXAlignment=Enum.TextXAlignment.Right,Position=UDim2.new(1,-157,1,-26)})
         api:Connect(click.Activated,function()
             view=view%#angles+1
+            audio:one("click",.8,1.08)
             reframe()
         end)
         api:Connect(viewport:GetPropertyChangedSignal("AbsoluteSize"),reframe)
@@ -2915,6 +3169,8 @@ local function init(api)
     local function choose(kind)
         if remote.open then remote:command("close") end
         selected=kind
+        audio:prepare(kind)
+        audio:one("click")
         if selector then selector:Set(kind,false) end
         refreshDisplay()
         save()
@@ -2956,6 +3212,7 @@ local function init(api)
         active=rig
         undress()
         motion={char=char,hum=hum,root=root,pos=root.Position,yaw=yaw,spin=rig.spin or 0,steer=0,
+            audioAge=0,reverseAt=0,lastSpeed=0,
             normal=UP,pitch=0,roll=0,speed=0,brake=0,lift=0,turn=0}
         local m=motion
         if kind==2 then
@@ -2976,6 +3233,16 @@ local function init(api)
             end
         end
         update(1/60)
+        if active==rig then
+            audio:stop()
+            if kind==1 then
+                audio:one("door",1,1.03)
+                audio:one("ignition",1,.94,.24,2.25)
+            else
+                audio:one("relay")
+                audio:one("ignition",.76,.78,.08,1.61)
+            end
+        end
         buttons()
     end
 
@@ -3011,6 +3278,11 @@ local function init(api)
         if not ok then fail(used) return false end
         return used
     end
+    local function honk()
+        if closed or not active or active.kind~=1 or volume==1 then return false end
+        audio:one("horn",1,.94)
+        return true
+    end
     local function hotkey(k,processed)
         if closed or processed or input:GetFocusedTextBox() then return false end
         local key,keys=k.KeyCode,Enum.KeyCode
@@ -3019,6 +3291,7 @@ local function init(api)
             elseif key==keys.C then remote:command("view")
             elseif key==keys.V then remote:command("filter")
             else return false end
+        elseif key==keys.H then return honk()
         elseif key==keys.F and (remote.open or remote:near()) then
             if selected~=3 then choose(3) end
             remote:command("panel")
@@ -3049,12 +3322,22 @@ local function init(api)
     end,{Id="geran_remove",Size=UDim2.new(1,0,0,36)})
     skinButton=api:CreateButton(tr("Надеть форму ВСУ","Wear AFU uniform"),function()
         uniform=not uniform
+        audio:one("fabric",1,uniform and .94 or 1.09)
+        if uniform then audio:one("relay",.7,.84,.35) end
         if not uniform then
             undress()
             if not active then release() end
         end
         buttons()
     end,{Id="local_uniform",Size=UDim2.new(1,0,0,36)})
+    api:CreateDropdown(tr("Громкость аддона","Addon volume"),
+        {tr("Выкл.","Off"),"25 %","50 %","75 %","100 %"},volume,function(_,index)
+            if closed or not levels[index] then return end
+            volume=index
+            audio:set(levels[volume],selected)
+            buttons()
+            save()
+        end,{Id="garage_audio"})
     local function rebuild(kind)
         local old=slots[kind]
         if not old then return end
@@ -3072,12 +3355,14 @@ local function init(api)
     api:CreateDropdown(tr("Окраска бусика","Van paint"),{tr("Чёрная","Black"),tr("Зелёная","Green")},
         striped and 2 or 1,function(_,index)
             striped=index==2
+            audio:one("click",1,.91)
             rebuild(1)
             if selected==1 then refreshDisplay() end
             save()
         end,{Id="van_paint"})
     lightButton=api:CreateButton(tr("Фары бусика","Van lights"),function()
         headlights=not headlights
+        audio:one("relay",1,headlights and 1.11 or .87)
         buttons()
         if display and selected==1 then illuminate(display,headlights,false,false) end
         if active and active.kind==1 then illuminate(active,headlights,active.stop,active.reverse) end
@@ -3091,6 +3376,7 @@ local function init(api)
                 return
             end
             size=index
+            audio:one("click")
             rebuild(1)
             rebuild(2)
             save()
@@ -3098,7 +3384,7 @@ local function init(api)
     api:CreateButton(tr("Очистить стоянку","Clear parking"),function()
         if remote.flight then api:Notify(tr("Сначала заверши полёт по X.","Press X to end the flight."),"info")
         elseif active then api:Notify(tr("Сначала выйди по E.","Press E to exit first."),"info")
-        else clear() end
+        else clear() audio:one("relay",.85,.8) end
     end,{Id="garage_clear",Size=UDim2.new(1,0,0,36)})
     guide=api:CreateLabel("",{Id="flight_guide"})
     guide.Size=UDim2.new(1,0,0,68)
@@ -3119,6 +3405,13 @@ local function init(api)
             TextColor3=rgb(193,224,255),Font=Enum.Font.GothamMedium,BorderSizePixel=0,
             Text="",TextSize=12,Visible=false})
         make("UICorner",instruments,{CornerRadius=UDim.new(0,9)})
+        hornButton=make("TextButton",gui,{Name="Horn",AnchorPoint=Vector2.new(.5,1),
+            Position=UDim2.new(.5,0,1,-166),Size=UDim2.fromOffset(137,34),
+            Text=(input.KeyboardEnabled and "[ H ]   " or "")..tr("Сигнал","Horn"),
+            TextColor3=mint,TextSize=14,Font=Enum.Font.GothamBold,Visible=false,
+            BackgroundColor3=navy,BackgroundTransparency=.1,BorderSizePixel=0})
+        make("UICorner",hornButton,{CornerRadius=UDim.new(0,10)})
+        api:Connect(hornButton.Activated,honk)
         api:Connect(prompt.Activated,function() safeAction(false,false) end)
         remotePrompt=make("TextButton",gui,{Name="GeranConsole",AnchorPoint=Vector2.new(.5,1),
             Position=UDim2.new(.5,0,1,-78),Size=UDim2.fromOffset(238,34),BorderSizePixel=0,
@@ -3186,6 +3479,7 @@ local function init(api)
                 or tr("Джойстик    •    ↑   ↓","Stick    •    ↑   ↓")))
         end
     end
+    audio:prepare(selected)
     buttons()
     api:Connect(user.CharacterRemoving,clear)
     local clock=0
@@ -3212,6 +3506,10 @@ local function init(api)
                 buttons()
                 api:Notify(tr("Форма отключена. ","Uniform disabled. ")..tostring(err):sub(1,140),"warning")
             end
+        end
+        if not audio.closed then
+            local ok=pcall(audio.step,audio,dt,motion,remote.flight)
+            if not ok then audio:destroy() end
         end
         clock=clock+dt
         if clock>=.11 then
@@ -3332,7 +3630,10 @@ local function init(api)
             if slots[1] then rebuild(1) end
         end)
     end
-    retryButton=api:CreateButton(tr("Повторить загрузку GLB","Retry GLB download"),retry,
+    retryButton=api:CreateButton(tr("Повторить загрузку GLB","Retry GLB download"),function()
+        audio:one("click")
+        retry()
+    end,
         {Id="tck_retry",Size=UDim2.new(1,0,0,36)})
     retry()
 end

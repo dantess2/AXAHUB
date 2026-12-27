@@ -1,8 +1,16 @@
 ## RU
 
-**busikTSK 3.0** · Бусик ТЦК, Потужнолёт и Герань
+**busikTSK 3.1** · Бусик ТЦК, Потужнолёт и Герань
 
 Включи аддон, открой «Транспорт» и выбери модель. Нажми на превью, чтобы сменить ракурс.
+
+### Звук
+
+В меню «Громкость аддона» выбери от 0 до 100 %. Начальная громкость 75 %. Настройка сохраняется и действует только на busikTSK.
+
+- **Бусик** — дверь, стартер, холостой ход, разгон, торможение и сигнал заднего хода. Нажми **H** или экранную кнопку «Сигнал», чтобы посигналить.
+- **Потужнолёт** — обороты винта и шум воздуха меняются при разгоне и наборе высоты. При касании земли слышен удар полозьев.
+- **Герань** — щелчок установки, запуск, мотор, ветер и радиопомехи. При столкновении двигатель глохнет, затем слышны взрыв и звон обломков.
 
 ### Герань
 
@@ -11,7 +19,7 @@
 - **W / S** — ускориться или замедлиться. Без нажатия поддерживается крейсерская скорость.
 - **A / D** — поворот. **Пробел / Ctrl** — набор высоты и снижение. Отпусти клавиши, чтобы выровняться.
 - **ПКМ** — удерживай и веди курсор от центра экрана для поворота и изменения высоты.
-- **C** — вид с борта или сзади. **V** — включить или убрать помехи и тряску. **X** — сразу завершить полёт.
+- **C** — вид с борта или сзади. **V** — переключить помехи на экране, радиошум и тряску. **X** — сразу завершить полёт.
 - На телефоне нажми «Пульт Герани». Стрелки отвечают за поворот и высоту, **+ / −** за скорость.
 
 На экране видны скорость, курс, высота над поверхностью и расстояние до установки. При столкновении внешняя камера показывает взрыв и через 2,35 секунды возвращается к игроку. Открой пустую установку по **F**, чтобы удалить или заменить её. В гараже можно вызвать новую в другом месте.
@@ -30,9 +38,17 @@
 
 ## EN
 
-**busikTSK 3.0** · TCK van, barrel biplane and Geran
+**busikTSK 3.1** · TCK van, barrel biplane and Geran
 
 Enable the addon and pick a model under **Vehicle**. Tap the preview to change the angle.
+
+### Sound
+
+Set **Addon volume** from 0 to 100%. The default is 75%. This setting is saved and only affects busikTSK.
+
+- **Van** — doors, ignition, idle, acceleration, braking and reversing. Press **H** or tap **Horn** to honk.
+- **Biplane** — propeller pitch and wind respond to speed and climb rate. The skids make contact on landing.
+- **Geran** — launcher latch, launch, engine, wind and radio static. On impact the motor cuts out, followed by the blast and falling metal.
 
 ### Geran
 
@@ -41,7 +57,7 @@ Stand on level ground and choose **Deploy launcher**. It appears nearby, facing 
 - **W / S** — accelerate or slow down. Release to cruise.
 - **A / D** — turn. **Space / Ctrl** — climb or descend. Release to level off.
 - **Right mouse button** — hold and move the pointer off centre to steer.
-- **C** — onboard or chase camera. **V** — toggle interference and shake. **X** — end the flight immediately.
+- **C** — onboard or chase camera. **V** — toggle visual interference, radio noise and shake. **X** — end the flight immediately.
 - On touchscreens tap **Geran console**. Use the arrows to turn and change altitude, and **+ / −** for speed.
 
 The display shows speed, heading, height above ground and distance from the launcher. On impact the camera cuts to an outside view of the explosion, then returns after 2.35 seconds. Press **F** to remove or replace the empty launcher. You can also deploy a new one elsewhere from the garage.
@@ -57,3 +73,7 @@ Select **Wear AFU uniform** to switch your R6 or R15 avatar to a local uniform. 
 - **E in flight** — land and exit. Press again to cancel landing.
 
 Models and effects are local. Explosions cause no damage. Collision detection depends on loaded scenery. Sound depends on in-game audio permissions. Biplane flight requires the game to allow character movement. The van uses a verified cached GLB or downloads it from GitHub. An offline model is included.
+
+### Roblox Creator Store · SFX
+
+[Chev Studio · Idle](https://create.roblox.com/store/asset/93894279029996) · [Czlopek · Engine](https://create.roblox.com/store/asset/6667206505) · [KonoKore · Propeller](https://create.roblox.com/store/asset/9061990302) · [chaovnhil · Drone](https://create.roblox.com/store/asset/114037851906101) · [Pro Sound Effects · Boom](https://create.roblox.com/store/asset/9117876319) · [Pro Sound Effects · Metal](https://create.roblox.com/store/asset/9125664415)
