@@ -1,9 +1,9 @@
--- busikTSK / Garage 3.1.1  •  AXAHUB API 9
+-- busikTSK / Garage 3.2  •  AXAHUB API 9
 -- Выбери транспорт, нажми «Сесть». E — выход / посадка рядом с транспортом.
 -- Самолёт: W/S — тяга и тормоз, A/D — курс, Space/Ctrl — вверх и вниз.
 -- E в воздухе — автопосадка с выходом. Повторное E отменяет посадку.
 -- Звук: G — клаксон бусика. H остаётся за AXAHUB. Громкость аддона сохраняется в гараже.
--- Герань: F рядом с установкой → R. WASD, Пробел/Ctrl, ПКМ. C — вид, V — помехи, X — выход.
+-- Герань: F рядом с установкой → R. Мышь — курс, ПКМ — курсор, Q — горизонт. C — вид, V — помехи, X — выход.
 -- Форма и полёт Герани локальные. Вещи остаются у игрока.
 -- Локальная графика. Для полёта нужны разрешённые игрой перемещения персонажа.
 -- GLB 3837551058b5898614f194c9416fe342002f2112. При отсутствии сети и кэша
@@ -1747,7 +1747,7 @@ local function garageAudio(api,volume)
         loop("drone",presence,rpm,dt,tone)
         loop("piston",presence*(.55+power*.45),.79+.67*power,dt,tone)
         loop("wind",(.12+power*.8)*(external and .65 or 1),.69+power*.78,dt,external and -3 or -7)
-        loop("static",interference and (glitch and 1 or .055+.39*(1-f.signal)) or 0,1,dt)
+        loop("static",interference and (glitch and 1 or .14+.58*(1-f.signal)) or 0,1,dt)
     end
     function self:step(dt,m,f)
         if self.closed or self.volume==0 then return end
@@ -1929,70 +1929,198 @@ local uniformParts={
 }
 local function dressPart(parent,limb,kind)
     local group=make("Model",parent,{Name=limb.Name})
-    local moss,khaki,od,web=rgb(107,114,80),rgb(157,148,106),rgb(69,78,56),rgb(92,89,61)
-    local fabric,leather=material.Fabric,rgb(55,51,43)
+    -- The weave on Fabric overwhelms small parts at normal camera distances.
+    -- Build the large colour fields first, then seams, overlapping flaps and hardware.
+    local olive,sage,reed=rgb(133,143,97),rgb(167,169,121),rgb(94,108,76)
+    local earth,sand,tape=rgb(132,110,78),rgb(207,187,136),rgb(182,158,109)
+    local web,trim,sole=rgb(102,91,66),rgb(64,68,55),rgb(49,45,41)
+    local leather,graphite=rgb(113,88,62),rgb(50,56,57)
     local size=limb.Size
     local w,h,d=size.X,size.Y,size.Z
-    if kind=="head" then w,h,d=1.13*h,h,1.08*h end
-    local function pad(name,c,x,y,z,sx,sy,sz,m)
-        return piece(group,name,c,CF(w*x,h*y,d*z),V(w*sx,h*sy,d*sz),m or fabric)
+    if kind=="head" then w,d=1.13*h,1.08*h end
+    local function pad(name,c,x,y,z,sx,sy,sz,r,shape)
+        local at=CF(w*x,h*y,d*z)
+        local p=piece(group,name,c,r and at*r or at,V(w*sx,h*sy,d*sz),smooth,shape)
+        p.CastShadow=false
+        return p
     end
+    local function round(name,c,y,rise,diameter,depth)
+        return pad(name,c,0,y,0,rise*h/w,diameter*w/h,depth,A(0,0,pi/2),Enum.PartType.Cylinder)
+    end
+    local function flag(x,y,z,width,height)
+        pad("Patch",trim,x,y,z,width+.046,height+.044,.043)
+        pad("UA blue",rgb(31,113,215),x,y+height*.25,z-.029,width,height*.5,.024)
+        pad("UA yellow",rgb(255,209,46),x,y-height*.25,z-.029,width,height*.5,.024)
+    end
+    local sign=limb.Name:sub(1,1)=="L" and -1 or 1
     if kind=="head" then
-        pad("Balaclava",dark,0,0,0,.93,1,.92)
-        pad("Mask",od,0,-.22,-.405,.89,.41,.27)
-        pad("Goggles",black,0,.073,-.466,1.01,.31,.16,smooth)
-        pad("Lens",sky,0,.079,-.55,.91,.204,.044,smooth).Reflectance=.34
-        pad("Helmet",moss,0,.43,0,1.16,.45,1.16)
-        pad("Crown",moss,0,.68,0,.93,.12,.92)
-        pad("Band",od,0,.37,0,1.18,.093,1.18)
-        pad("Mount",black,0,.488,-.61,.26,.23,.073,metal)
-        for _,q in ipairs(sides) do
-            pad("Headset",web,q*.516,.016,0,.16,.47,.38)
-            pad("Rail",leather,q*.585,.4,.01,.067,.117,.69)
+        round("Balaclava",graphite,-.028,.92,.966,1.01)
+        round("Neck gaiter",reed,-.359,.29,1,1.075)
+        round("Gaiter hem",olive,-.26,.066,1.018,1.09)
+        pad("Face guard",trim,0,-.183,-.441,.565,.245,.21,A(.23,0,0))
+        for i=0,2 do
+            pad("Vent",graphite,0,-.144-i*.056,-.565+i*.013,.263-i*.034,.022,.03)
         end
-    elseif kind=="chest" then
-        pad("Tunic",moss,0,0,0,1,1,1)
-        pad("Vest",web,0,-.032,-.061,.92,.89,1.12)
-        pad("Pack",od,0,-.014,.628,.76,.82,.39)
-        pad("Pack flap",khaki,0,.173,.842,.72,.127,.067)
+        -- Layered crown, rolled rim, rail adapters and ear protectors.
+        round("Helmet rim",web,.288,.106,1.225,1.302)
+        round("Helmet",olive,.422,.224,1.212,1.283)
+        round("Cover",sage,.562,.118,1.105,1.147)
+        round("Crown",olive,.654,.085,.888,.935)
+        round("Crown cap",sage,.707,.047,.623,.668)
+        round("Helmet band",reed,.375,.078,1.224,1.296)
+        for i=0,9 do
+            local angle=i*pi/5
+            local x,z=.581*math.sin(angle),.596*math.cos(angle)
+            local col=i%3==0 and reed or (i%2==0 and sage or olive)
+            pad("Cover seam",col,x,.483,z,.207,.145,.076,A(0,angle,0))
+            if i%2==1 then
+                pad("Cover tab",reed,x*.894,.563,z*.9,.12,.099,.075,A(0,angle,0))
+            end
+        end
         for _,q in ipairs(sides) do
-            pad("Strap",od,q*.321,.29,-.05,.14,.49,1.25)
-            pad("Buckle",leather,q*.32,.24,-.702,.106,.08,.08,metal)
+            pad("Rail",sand,q*.571,.413,.006,.094,.092,.567,A(.06,0,0))
+            pad("Suspension",web,q*.535,.251,.061,.092,.29,.118,A(.16,0,0))
+            pad("Ear seal",graphite,q*.498,.004,.064,.209,.436,.43,nil,Enum.PartType.Cylinder)
+            pad("Ear cup",tape,q*.589,.024,.059,.12,.343,.337,nil,Enum.PartType.Cylinder)
+            pad("Headset inset",web,q*.654,.035,.057,.024,.174,.179,nil,Enum.PartType.Cylinder)
+            pad("Strap",trim,q*.477,.083,-.225,.083,.162,.473,A(-.11,0,0))
+            -- Split curved goggles with separate rubber, smoked lens and reflected sky.
+            local yaw=A(0,-q*.265,-q*.055)
+            pad("Goggle frame",black,q*.242,.084,-.472,.505,.296,.161,yaw)
+            local lens=pad("Polarized lens",rgb(48,103,129),q*.26,.088,-.556,.424,.203,.04,yaw)
+            lens.Reflectance=.16
+            pad("Sky reflection",rgb(143,202,210),q*.267,.147,-.58,.351,.042,.022,yaw)
+            pad("Lens shade",rgb(30,65,84),q*.266,.021,-.576,.348,.039,.022,yaw)
+        end
+        pad("Bridge",graphite,0,.086,-.584,.10,.118,.053)
+        pad("Bracket",trim,0,.45,-.627,.292,.262,.111,A(-.14,0,0))
+        pad("Mount",tape,0,.467,-.679,.211,.219,.06,A(-.14,0,0))
+        pad("Socket",graphite,0,.493,-.713,.117,.086,.041)
+        pad("Helmet tabs",tape,0,.405,.641,.405,.115,.049)
+        rod(group,"Mic arm",trim,V(-.67*w,-.037*h,-.09*d),V(-.34*w,-.249*h,-.606*d),.035*h,.035*h)
+        pad("Mic",graphite,-.268,-.249,-.606,.181,.101,.099)
+    elseif kind=="chest" then
+        pad("Tunic",olive,0,0,0,.978,.99,.976)
+        pad("Collar",reed,0,.434,0,.643,.15,1.043)
+        pad("Carrier lining",web,0,-.006,-.049,.896,.794,1.129)
+        pad("Plate carrier",tape,0,-.007,-.157,.849,.755,1.033)
+        pad("Bib",earth,0,.175,-.671,.517,.312,.058)
+        pad("Webbing",sand,0,.058,-.712,.779,.048,.045)
+        pad("Pack",reed,0,.014,.642,.753,.805,.391)
+        pad("Pack gusset",olive,0,.021,.822,.675,.706,.16)
+        pad("Pack lid",sage,0,.225,.915,.677,.236,.09)
+        pad("Patch border",web,0,.221,.969,.218,.204,.039)
+        pad("Shield",rgb(31,68,95),0,.221,.989,.187,.178,.025)
+        pad("Trident",sand,0,.221,1.007,.014,.134,.021)
+        for _,q in ipairs(sides) do
+            pad("Trident",sand,.052*q,.232,1.007,.014,.092,.021,A(0,0,-q*.135))
+            pad("Trident",sand,.023*q,.175,1.007,.061,.014,.021,A(0,0,q*.517))
+            pad("Trident",sand,.026*q,.209,1.007,.049,.012,.021,A(0,0,-q*.483))
+        end
+        pad("Back pocket",olive,0,-.126,.942,.57,.289,.125)
+        pad("Zip",trim,0,-.048,1.008,.54,.028,.022)
+        for _,q in ipairs(sides) do
+            pad("Yoke",web,q*.322,.308,-.03,.162,.401,1.35)
+            pad("Strap",sand,q*.321,.348,-.702,.121,.314,.078,A(0,0,q*.064))
+            pad("Buckle",trim,q*.32,.234,-.748,.113,.113,.049)
+            pad("Slide",tape,q*.32,.241,-.776,.064,.039,.02)
+            pad("Pack strap",web,q*.206,.182,.968,.067,.51,.047)
+            pad("Compression clip",trim,q*.206,.153,1.001,.088,.088,.039)
+            pad("Pocket",earth,q*.395,-.14,.656,.137,.407,.275)
         end
         for i=-1,1 do
-            pad("Pouch",moss,i*.26,-.175,-.673,.236,.319,.197)
-            pad("Flap",khaki,i*.26,-.094,-.778,.232,.085,.044)
+            local x=i*.248
+            pad("Pouch gusset",web,x,-.177,-.766,.232,.321,.222)
+            pad("Pouch",i==0 and olive or tape,x,-.198,-.842,.215,.255,.155)
+            pad("Flap",i==0 and sage or sand,x,-.105,-.898,.229,.114,.089)
+            pad("Tab",web,x,-.182,-.939,.052,.118,.034)
+            pad("Snap",trim,x,-.201,-.963,.035,.033,.022)
         end
-        pad("Patch",od,0,.205,-.639,.377,.188,.052)
-        pad("UA blue",blue,0,.235,-.672,.259,.056,.025)
-        pad("UA yellow",gold,0,.179,-.672,.259,.056,.025)
-        pad("Belt",leather,0,-.445,0,1.025,.112,1.128)
-    elseif kind=="belt" or kind=="glove" or kind=="boot" then
-        pad(kind,leather,0,0,0,1.024,1.02,1.075)
-        if kind=="belt" then pad("Buckle",steel,0,0,-.555,.194,.48,.12,metal) end
+        flag(.009,.203,-.731,.338,.153)
+        pad("Radio",trim,-.427,.053,-.688,.113,.317,.231)
+        pad("Antenna",graphite,-.44,.318,-.678,.019,.296,.038,A(0,0,.055))
+        for i=0,2 do pad("Speaker",sage,-.427,.133-i*.042,-.814,.071,.016,.026) end
+        if limb.Name=="Torso" then
+            pad("Belt",web,0,-.434,0,1.01,.108,1.104)
+            pad("Belt clasp",graphite,0,-.432,-.57,.184,.076,.083)
+            pad("Release",sand,0,-.432,-.624,.068,.035,.03)
+        end
+    elseif kind=="belt" then
+        pad("Tunic hem",reed,0,0,0,1,1,1)
+        pad("Belt",web,0,.09,0,1.029,.56,1.121)
+        pad("Belt clasp",graphite,0,.09,-.575,.21,.442,.122)
+        pad("Release",sand,0,.09,-.646,.093,.21,.035)
+        for _,q in ipairs(sides) do pad("Belt loop",tape,q*.31,.09,-.55,.082,.64,.082) end
     else
-        local sign=limb.Name:sub(1,1)=="L" and -1 or 1
-        pad("Fatigues",moss,0,0,0,1.01,1.012,1.01)
-        -- Staggered woven pattern on the front, back and outer seam.
-        for i=0,3 do
-            local x=sign*((i*3%4)*.17-.27)
-            local y=.35-i*.23
-            local c=i%2==0 and od or khaki
-            pad("Pixel",c,x,y,-.508,.29,.098,.02)
-            pad("Pixel",c,-x,-y,.508,.32,.13,.02)
-            pad("Pixel",c,.508*sign,y,-x,.02,.14,.29)
+        local arm=kind=="arm" or kind=="sleeve" or kind=="forearm"
+        local long=kind=="arm" or kind=="leg"
+        if kind~="boot" and kind~="glove" then
+            local scale=long and .802 or 1
+            local middle=long and .1 or 0
+            pad("Fatigues",olive,0,middle,0,.963,scale,.963)
+            -- Large staggered steps span the front, back and outside of each limb.
+            local seed=(arm and 0 or 2)+(sign==1 and 1 or 0)
+            local tones={reed,sage,earth,reed,sage,reed}
+            for i=0,(long and 5 or 2) do
+                local y=middle+scale*(.41-i*(long and .149 or .302))
+                local j=(seed+3*i+math.floor(i/2))%6
+                local x=({-.248,.091,.224,-.09,.301,-.211})[j+1]
+                local c=tones[(i+seed)%6+1]
+                local sy=scale*(long and .102 or .179)
+                local sx=.27+((j*2)%5)*.045
+                local step=x>0 and -.135 or .135
+                pad("Camo",c,x,y,-.485,sx,sy,.022)
+                pad("Camo step",c,x+step,y-sy*.73,-.485,.191,sy*.48,.022)
+                pad("Camo",c,-x,y,.485,sx,sy*.96,.022)
+                pad("Camo step",c,-x-step,y-sy*.75,.485,.221,sy*.56,.022)
+                pad("Camo",tones[j+1],.485*sign,y,x,.022,sy,sx)
+                if i%2==0 then
+                    pad("Camo step",tones[j+1],.485*sign,y-sy*.775,x+step,.022,sy*.57,.198)
+                end
+            end
         end
         if kind=="arm" or kind=="sleeve" then
-            local y=kind=="arm" and .273 or .065
-            local band=kind=="arm" and .067 or .119
-            pad("Insignia",od,.51*sign,y,0,.06,3*band,.65)
-            pad("UA blue",blue,.549*sign,y+.5*band,0,.03,band,.52)
-            pad("UA yellow",gold,.549*sign,y-.5*band,0,.03,band,.52)
-        elseif kind=="leg" or kind=="shin" then
-            pad("Knee",od,0,kind=="leg" and 0 or .29,-.502,.751,kind=="leg" and .24 or .39,.19)
+            local y=long and .291 or .092
+            local band=long and .063 or .119
+            pad("Sleeve pocket",reed,.496*sign,y,0,.088,band*4.86,.707)
+            pad("Pocket flap",sage,.542*sign,y+band*1.57,0,.056,band*1.19,.695)
+            pad("Insignia",trim,.552*sign,y-band*.376,0,.056,band*2.52,.553)
+            pad("UA blue",rgb(32,109,203),.589*sign,y+.124*band,0,.024,band,.478)
+            pad("UA yellow",gold,.589*sign,y-.876*band,0,.024,band,.478)
+            pad("Sleeve seam",reed,0,y-band*2.68,0,.996,.64*band,.996)
         end
-        if kind=="leg" or kind=="arm" then
-            pad(kind=="leg" and "Boot" or "Glove",leather,0,-.402,-.047,1.05,.211,1.195)
+        if kind=="leg" or kind=="thigh" then
+            local y=long and .282 or .045
+            local sy=long and .243 or .468
+            pad("Cargo pocket",reed,.496*sign,y,0,.139,sy,.696)
+            pad("Cargo flap",sage,.564*sign,y+sy*.31,0,.069,sy*.36,.705)
+            pad("Pocket tab",web,.598*sign,y+sy*.046,0,.044,sy*.336,.111)
+        end
+        if kind=="leg" or kind=="shin" then
+            local y=long and -.045 or .199
+            local sy=long and .244 or .452
+            pad("Knee strap",web,0,y,0,1.012,sy*.49,1.014)
+            pad("Knee cuff",trim,0,y,-.522,.76,sy*1.14,.16)
+            pad("Knee shell",tape,0,y,-.597,.612,sy*.915,.105)
+            for i=-1,1 do pad("Knee rib",web,0,y+sy*i*.211,-.653,.433,.076*sy,.026) end
+        end
+        if kind=="arm" or kind=="glove" then
+            local y=long and -.392 or 0
+            local sy=long and .207 or 1
+            pad("Glove",trim,0,y,0,.912,sy,.924)
+            pad("Wrist",web,0,y+.391*sy,0,.962,.31*sy,.992)
+            pad("Hand guard",leather,.462*sign,y-.078*sy,0,.096,.525*sy,.708)
+            pad("Thumb",web,-.314*sign,y+.032*sy,-.417,.256,.596*sy,.255)
+        elseif kind=="leg" or kind=="boot" then
+            local y=long and -.397 or 0
+            local sy=long and .211 or 1
+            pad("Boot",leather,0,y,-.034,.962,sy,1.071)
+            pad("Toe cap",web,0,y-.121*sy,-.54,.959,.671*sy,.335)
+            pad("Tread",sole,0,y-.404*sy,-.109,.995,.217*sy,1.25)
+            pad("Boot cuff",earth,0,y+.43*sy,.036,.99,.28*sy,1.004)
+            for _,q in ipairs(sides) do
+                pad("Lace",sand,0,y+.282*sy,-.582,.501,sy*.065,.042,A(0,0,q*.153))
+            end
         end
     end
     group.WorldPivot=CFrame.identity
@@ -2088,7 +2216,7 @@ local function parkModel(rig)
 end
 
 local function remotePanel(api,input,tr,parent,command)
-    local ui={held={},bars={},noise={}}
+    local ui={held={},bars={},noise={},tears={}}
     local function frame(parent,name,x,y,w,h,c,alpha)
         return make("Frame",parent,{Name=name,Position=UDim2.fromScale(x,y),Size=UDim2.fromOffset(w,h),
             BackgroundColor3=c,BackgroundTransparency=alpha or 0,BorderSizePixel=0})
@@ -2122,8 +2250,8 @@ local function remotePanel(api,input,tr,parent,command)
     label(card,tr("ГЕРАНЬ   /   ПУЛЬТ","GERAN   /   CONSOLE"),.5,.115,230,25,17,mint,Enum.Font.GothamBold)
     button(card,"close","×",1,0,29,29,-23,23)
     ui.note=label(card,"",.5,.27,297,24,14,ink,Enum.Font.GothamMedium)
-    label(card,input.KeyboardEnabled and tr("A D  поворот     W S  скорость\nПробел / Ctrl  высота    C  камера",
-        "A D  turn     W S  speed\nSpace / Ctrl  altitude    C  view") or
+    label(card,input.KeyboardEnabled and tr("Мышь  курс     W S  скорость\nQ  горизонт    ПКМ  курсор    C  вид",
+        "Mouse  steer     W S  speed\nQ  level    RMB  cursor    C  view") or
         tr("Управление на экране","Use the on-screen controls"),.5,.45,300,49,14,muted)
     ui.launch=button(card,"launch","",.5,.7,282,43)
     ui.launch.BackgroundColor3=mint
@@ -2147,7 +2275,13 @@ local function remotePanel(api,input,tr,parent,command)
         local scan=frame(fx,"Line",0,(i-1)/48,0,1,black,.87)
         scan.Size=UDim2.new(1,0,0,1)
     end
-    for i=1,12 do
+    for i=1,5 do
+        local strip=frame(fx,"Sync tear",0,0,0,0,i%2==0 and black or mint,1)
+        local edge=frame(strip,"Chroma",0,1,0,2,i%2==0 and rgb(212,110,109) or ink,1)
+        edge.Size=UDim2.new(1,0,0,2)
+        ui.tears[i]={strip,edge}
+    end
+    for i=1,54 do
         ui.noise[i]=frame(fx,"Static",0,0,0,1,i%3==0 and black or ink,1)
     end
     local strip=rounded(center(frame(hud,"Telemetry",.5,0,310,55,navy,.22),0,36),9)
@@ -2182,8 +2316,8 @@ local function remotePanel(api,input,tr,parent,command)
     ui.filter=button(keys,"filter","",.5,.5,93,32)
     button(keys,"abort",tr("X  Выход","X  Exit"),.83,.5,91,32).BackgroundColor3=rgb(111,51,46)
     if input.KeyboardEnabled then
-        local tip=label(hud,tr("W S  тяга   A D  курс   Пробел / Ctrl  высота   ПКМ  вести мышью",
-            "W S  speed   A D  turn   Space / Ctrl  altitude   RMB  steer"),.5,1,0,27,14)
+        local tip=label(hud,tr("Мышь  курс    Q  горизонт    W S  скорость    ПКМ  курсор",
+            "Mouse  steer    Q  level    W S  speed    RMB  cursor"),.5,1,0,27,14)
         tip.Size=UDim2.new(1,-15,0,27)
         tip.TextWrapped=true
         center(tip,0,-78)
@@ -2224,14 +2358,33 @@ end
 local function telemetry(ui,f,tr,filter)
     fitPanel(ui,f.cam)
     local t=f.t
-    local noise=filter and (1-f.signal) or 0
-    ui.tracking.Position=UDim2.fromScale(0,((t*.32)%1.1)-.1)
-    ui.tracking.BackgroundTransparency=.967-noise*.07
+    local glitch=t<f.glitchUntil
+    local noise=clamp(.19+(1-f.signal)*.8+(glitch and .45 or 0),0,1)
+    ui.fx.Visible=filter and not f.chase
+    ui.tracking.Position=UDim2.fromScale(0,((t*.55)%1.1)-.1)
+    ui.tracking.BackgroundTransparency=.92-noise*.18
+    ui.tracking.Size=UDim2.new(1,0,0,12+noise*41)
+    if ui.fx.Visible and t>=(f.refresh or 0) then
+        f.refresh=t+1/24
+        ui.fx.BackgroundTransparency=.96-noise*.085
+        for i,p in ipairs(ui.noise) do
+            p.Position=UDim2.fromScale(math.random()*1.08-.08,math.random())
+            p.Size=UDim2.new(.008+math.random()^2*(.22+noise*.49),0,0,i%8==0 and 1+noise*5 or 1)
+            p.BackgroundTransparency=1-(.24+.52*noise)*math.random()
+        end
+        for i,band in ipairs(ui.tears) do
+            local p,edge=band[1],band[2]
+            p.Visible=i==1 or glitch or math.random()<noise*.55
+            p.Position=UDim2.fromScale(-.2+math.random()*.36,math.random())
+            p.Size=UDim2.new(.64+math.random()*.64,0,0,3+math.random()*noise*27)
+            p.BackgroundTransparency=.96-noise*math.random()*.28
+            edge.BackgroundTransparency=.88-noise*.35
+        end
+    end
     ui.horizon.Rotation=math.deg(f.roll)*.6
     ui.horizon.Position=UDim2.new(.5,0,.5,math.deg(f.pitch)*.91)
     if t<f.nextHUD then return end
     f.nextHUD=t+.075
-    ui.fx.Visible=filter and not f.chase
     ui.filter.Text=filter and tr("V  Эфир","V  Feed") or tr("V  Чисто","V  Clean")
     ui.source.Text=f.chase and "03 / EXT" or "03 / FPV"
     ui.time.Text=string.format("%02d:%02d",math.floor(t/60),math.floor(t)%60)
@@ -2245,14 +2398,7 @@ local function telemetry(ui,f,tr,filter)
     ui.stats.Text=string.format(tr("%03d км/ч   %03d°   %s м   %d м от ПУ","%03d km/h   %03d°   %s m   %d m out"),
         math.floor(f.speed*1.008+.5),heading,alt,math.floor(f.range*.28+.5))
     ui.mode.Text=t<.95 and tr("ВЗЛЁТ","LAUNCH") or
-        (f.signal<.32 and tr("СЛАБЫЙ СИГНАЛ","WEAK SIGNAL") or (f.mouse and "MOUSE" or ""))
-    if ui.fx.Visible then
-        for i,p in ipairs(ui.noise) do
-            p.Position=UDim2.fromScale(math.random()*.95,math.random())
-            p.Size=UDim2.new(math.random()*(.13+noise*.68),0,0,i%5==0 and 2+noise*5 or 1)
-            p.BackgroundTransparency=1-(.11+.42*noise)*math.random()
-        end
-    end
+        (f.signal<.32 and tr("СЛАБЫЙ СИГНАЛ","WEAK SIGNAL") or (f.mouse and tr("МЫШЬ","MOUSE") or ""))
 end
 
 
@@ -2287,27 +2433,52 @@ end
 -- Their positions, sizes and fades follow the replay clock, including on slow frames.
 local function localBurst(f,source)
     f.puffs={}
-    local function layer(name,texture,count,color,radius,size,rise,life,delay)
+    local n=f.normal
+    local u=n:Cross(abs(n.Y)<.92 and UP or V(1,0,0)).Unit
+    local v=n:Cross(u)
+    local function layer(name,origin,count,radius,size,rise,life,delay)
+        local flame=name=="Flame" or name=="Burn"
+        local dust=name=="Dust"
         for i=1,count do
-            local angle=i*2.4
-            local radiusAt=radius*(.54+.46*math.random())
-            local drift=V(math.cos(angle)*radiusAt,math.random()*rise,math.sin(angle)*radiusAt)
-            drift=drift+f.normal*math.max(0,.5-drift:Dot(f.normal))
+            local angle=i*2.39996+math.random()*.38
+            local spread=radius*(.54+.46*math.random())
+            local drift=(u*math.cos(angle)+v*math.sin(angle))*spread
+            if name=="Burn" then
+                drift=V(math.cos(angle)*spread,0,math.sin(angle)*spread)
+            else
+                drift=drift+n*(dust and .3 or .5+radius*math.random()*.68)
+            end
             local gui=make("BillboardGui",source,{Name=name,Size=UDim2.fromScale(1,1),
                 LightInfluence=0,AlwaysOnTop=false})
             local image=make("ImageLabel",gui,{Size=UDim2.fromScale(1,1),BackgroundTransparency=1,
-                Image="rbxasset://textures/particles/"..texture..".dds",ImageColor3=color,
-                Rotation=math.deg(angle)%360,ImageTransparency=1})
-            table.insert(f.puffs,{gui=gui,image=image,drift=drift,rise=rise,
-                start=delay+math.random()*.045,duration=life*(.76+math.random()*.24),
-                size=size*(.72+math.random()*.28),alpha=name=="Flame" and .93 or .59})
+                Image="rbxasset://textures/particles/"..(flame and "fire_main" or "smoke_main")..".dds",
+                ImageTransparency=1})
+            local start=delay+math.random()*(name=="Burn" and 1.65 or name=="Plume" and .20 or .047)
+            table.insert(f.puffs,{gui=gui,image=image,origin=origin-f.impact,drift=drift,
+                lift=rise*(.54+math.random()*.61),rot=math.deg(angle)%360,spin=math.random(-85,85),
+                start=start,duration=life*(.76+math.random()*.24),size=size*(.72+math.random()*.28),
+                flame=flame,dust=dust,shade=math.random(0,22)})
         end
     end
-    layer("Dust","smoke_main",6,rgb(155,132,107),7,6,.85,1.08,0)
-    layer("Plume","smoke_main",9,rgb(58,54,51),4.4,9,5.3,2.08,.055)
-    layer("Flame","fire_main",8,rgb(255,137,47),3.7,6.6,2.6,.59,0)
+    if NumberSequence and NumberSequenceKeypoint and NumberRange then
+        particleBurst(source)
+    else
+        layer("Dust",f.impact,13,9.3,5.8,1.3,1.33,0)
+        layer("Plume",f.impact,13,4.6,9,8.5,2.02,.04)
+        layer("Flame",f.impact,11,3.8,7.3,3.1,.71,0)
+    end
+    if f.wreck then
+        local base,s=f.wreck.base,f.wreck.scale
+        local hood=(base*CF(0,3.18*s,-4.58*s)).Position
+        layer("Flame",f.center,9,5.8,10,5.4,.91,.16)
+        layer("Plume",f.center+UP*(2*s),9,5.5,12,11,2.64,.18)
+        layer("Burn",hood,13,2.9,5.6,4,.93,.29)
+        layer("Plume",hood,7,2.6,8,9,1.83,.78)
+        local engine=piece(f.fx,"Engine fire",amber,CF(hood),V(.2,.2,.2),neon)
+        engine.Transparency=1
+        f.engineLight=make("PointLight",engine,{Brightness=0,Range=23,Color=rgb(255,131,39),Shadows=false})
+    end
 end
-
 local function animateBurst(f,age)
     for i=#f.puffs,1,-1 do
         local p=f.puffs[i]
@@ -2316,37 +2487,140 @@ local function animateBurst(f,age)
             p.gui:Destroy()
             table.remove(f.puffs,i)
         elseif t>=0 then
-            local expand=1-math.exp(-4*t)
-            local d=p.size*(.26+.74*expand)
+            local spread=1-math.exp(-5*t)
+            local d=p.size*(.18+.59*spread+.36*t)
+            local opacity=math.min(1,t*(p.flame and 12 or 5))*(1-t*t)
+            local lift=UP*(p.lift*t*(.6+.4*t))
+            local offset=p.origin+p.drift*spread+lift+V(1.8,0,.49)*(t*t)
+            local shade=p.shade
+            if p.flame then
+                d=d*(1-.46*t*t)
+                p.image.ImageColor3=rgb(255-88*t*t,238-193*t,math.max(12,158-218*t))
+            elseif p.dust then
+                opacity=opacity*.54
+                p.image.ImageColor3=rgb(156+shade,134+shade,113+shade)
+            else
+                local c=35+shade+56*t
+                p.image.ImageColor3=rgb(c+24*(1-t)^4,c-3,c-7)
+                opacity=opacity*.86
+            end
             p.gui.Size=UDim2.fromScale(d,d)
-            p.gui.StudsOffsetWorldSpace=p.drift*expand+UP*(p.rise*t*t)
-            p.image.ImageTransparency=1-p.alpha*math.min(1,t*9)*(1-t*t)
+            p.gui.StudsOffsetWorldSpace=offset
+            p.image.Rotation=p.rot+p.spin*t
+            p.image.ImageTransparency=1-opacity
         end
     end
-    if #f.puffs==0 then f.puffs=nil end
 end
 
--- Client-only effects: a light pulse, expanding hot gas, smoke and embers.
--- Keep the aircraft in the first frames of the outside shot.
+-- Keep all debris anchored, non-queryable and inside the replay folder.
+local function scatter(f,part,frame,v,spin,life,radius,delay,wheel)
+    f.shards[#f.shards+1]={part=part,at=frame.Position,rot=frame.Rotation,v=v,spin=spin,
+        life=life,r=radius,delay=delay or 0,wheel=wheel}
+end
+local function wreckVan(f)
+    local van=f.wreck
+    local s,base=van.scale,van.base
+    illuminate(van,false,false,false)
+    local torn={Bonnet=true,["Rear door"]=true,["Front bumper"]=true,["Mirror case"]=true,
+        ["Rear bumper"]=true,["Upper grille"]=true}
+    local glassParts={Windscreen=true,["Side glass"]=true,["Quarter glass"]=true,Mirror=true}
+    local nearSide=(f.impact-base.Position):Dot(base.RightVector)>=0 and 1 or -1
+    for _,p in ipairs(van.body:GetDescendants()) do
+        if p:IsA("BasePart") then
+            local hot=(p.Position-f.impact).Magnitude<4.2*s
+            p.Reflectance=0
+            p.Material=metal
+            p.Color=hot and rgb(42,33,29) or rgb(64,61,58)
+            if glassParts[p.Name] then
+                p.Transparency=1
+            elseif torn[p.Name] then
+                p.Parent=f.fx
+                local out=p.Position-f.center
+                local launch=out*1.41+UP*math.random(13,20)+f.frame.LookVector*4
+                scatter(f,p,p.CFrame,launch,V(math.random(3,8),2,-4),2.72,.38,.16)
+            end
+        elseif p:IsA("SurfaceGui") then p.Enabled=false end
+    end
+    -- Drop the damaged side onto its suspension and throw one wheel clear.
+    van.body:PivotTo(base*CF(0,-.27*s,0)*A(.025,0,-nearSide*.098))
+    local nearest,dist
+    for _,wheel in ipairs(van.wheels) do
+        local d=((base*wheel.at).Position-f.impact).Magnitude
+        if not dist or d<dist then nearest,dist=wheel,d end
+    end
+    if nearest then
+        local at=base*nearest.at
+        local v=base.RightVector*nearSide*9+base.LookVector*4+UP*14
+        scatter(f,nearest.model,at,v,V(10,.9,.13),3,s*van.radius,.18,true)
+    end
+    for i=1,18 do
+        local angle=i*2.4
+        local at=CF(f.impact)
+        local bit=piece(f.fx,"Glass",sky,at,V(.17,.032,.31),metal,"wedge")
+        bit.Reflectance=.42
+        local v=V(math.cos(angle),.32+math.random(),math.sin(angle))*math.random(9,17)
+        scatter(f,bit,at,v+f.normal*7,V(7,12,8),1.3,.04)
+    end
+end
+
+local function moveDebris(f,age,dt)
+    for i=#f.shards,1,-1 do
+        local s=f.shards[i]
+        local t=age-s.delay
+        if t>=s.life then
+            s.part:Destroy()
+            table.remove(f.shards,i)
+        elseif t>0 then
+            local h=math.min(t,dt,.09)
+            if not s.settled then
+                local v=s.v
+                local dir=v*h-UP*(32*h*h)
+                s.v=(v-UP*(64*h))*math.exp(-.32*h)
+                local hit=dir.Magnitude>.0001 and workspace:Raycast(s.at,dir+dir.Unit*s.r,f.ray)
+                if hit then
+                    local n=hit.Normal
+                    s.at=hit.Position+n*(s.r+.012)
+                    local speed=s.v:Dot(n)
+                    s.v=(s.v-n*speed)*.65-n*speed*(s.wheel and .54 or .31)
+                    s.spin=s.spin*.61
+                    s.settled=s.v.Magnitude<3
+                else
+                    s.at=s.at+dir
+                end
+                local w=s.spin*h
+                s.rot=s.rot*A(w.X,w.Y,w.Z)
+                local frame=CF(s.at)*s.rot
+                if s.wheel then s.part:PivotTo(frame)
+                elseif s.spark and s.v.Magnitude>.1 then
+                    s.part.CFrame=CFrame.lookAt(s.at,s.at+s.v)
+                else s.part.CFrame=frame end
+            end
+            if not s.wheel then
+                s.part.Transparency=clamp((t/s.life-.65)/.35,0,1)
+            end
+        end
+    end
+end
+
 local function burst(f)
     local fx=f.fx
-    f.audio:one("boom",1,.94,0,2.18)
-    f.audio:one("fragments",.79,1.08,.12,1.68)
+    f.audio:one("boom",1,f.wreck and .77 or .94,0,f.wreck and 2.92 or 2.18)
+    f.audio:one("fragments",f.wreck and 1 or .79,f.wreck and .86 or 1.08,.12,f.wreck and 2.41 or 1.68)
     local source=piece(fx,"Flash",rgb(255,222,140),CF(f.impact),V(.18,.18,.18),neon,Enum.PartType.Ball)
     f.glow=source
-    f.light=make("PointLight",source,{Brightness=13,Range=32,Color=rgb(255,172,78),Shadows=false})
-    if NumberSequence and NumberSequenceKeypoint and NumberRange then
-        particleBurst(source)
-    else
-        localBurst(f,source)
-    end
+    f.light=make("PointLight",source,{Brightness=15,Range=35,Color=rgb(255,172,78),Shadows=false})
+    localBurst(f,source)
     f.shards={}
-    for i=1,16 do
+    if f.wreck then wreckVan(f) end
+    for i=1,26 do
         local a=i*2.4
-        local v=(V(math.cos(a),math.random()*.95,math.sin(a))+f.normal*.85)*math.random(9,24)
-        local part=piece(fx,"Cinder",i%3==0 and steel or amber,CF(f.impact),
-            V(.068,.066,math.random(3,10)*.1),i%3==0 and metal or neon)
-        f.shards[i]={part=part,v=v}
+        local v=(V(math.cos(a),math.random()*1.23,math.sin(a))+f.normal*.85)*math.random(11,30)
+        v=v+f.normal*math.max(0,4-v:Dot(f.normal))
+        local spark=i%4~=0
+        local part=piece(fx,"Cinder",spark and (i%2==0 and amber or bulb) or steel,CF(f.impact),
+            V(.062,.063,math.random(3,12)*.1),spark and neon or metal)
+        scatter(f,part,CF(f.impact),v,V(12,3,7),.56+math.random()*.72,.034)
+        f.shards[#f.shards].spark=spark
     end
 end
 
@@ -2359,27 +2633,28 @@ local function boomStep(f,rig,dt)
         burst(f)
     end
     local a=math.max(0,t-.075)
+    local second=f.wreck and a>.16 and math.exp(-7*(a-.16)) or 0
     if f.glow then
-        if f.puffs then animateBurst(f,a) end
-        f.light.Brightness=13*math.exp(-a*7)
-        local size=.2+7*(1-math.exp(-a*19))
-        f.glow.Size=V(size,size,size)
-        f.glow.Transparency=clamp(a*3.3,0,1)
-        if f.shards then
-            for _,s in ipairs(f.shards) do
-                local p=f.impact+s.v*a-UP*(24*a*a)
-                s.part.CFrame=CFrame.lookAt(p,p+s.v-UP*48*a)
-                s.part.Transparency=clamp((a-.26)*1.8,0,1)
-            end
-            if a>.85 then f.shards=nil end
+        animateBurst(f,a)
+        moveDebris(f,a,dt)
+        f.light.Brightness=15*math.exp(-a*9)+second*5
+        if f.engineLight then
+            f.engineLight.Brightness=second*12+clamp((a-.16)*9,0,1)*(2.1+.63*math.sin(a*29)+.31*math.sin(a*42))
         end
+        local size=.2+4*(1-math.exp(-a*30))
+        f.glow.Size=V(size,size,size)
+        f.glow.Transparency=clamp(a*5,0,1)
     end
-    local wobble=f.clean and 0 or math.exp(-6*a)*.028
-    local pivot=f.impact+UP*math.min(2,a*1.35)
-    f.cam.CFrame=CFrame.lookAt(f.eye,pivot)*A(math.sin(84*a)*wobble,math.cos(62*a)*wobble,0)
+    local shock=a>0 and math.exp(-6*a)+second*.65 or 0
+    local wobble=f.clean and 0 or shock*.032
+    local pivot=f.impact+UP*math.min(2.6,a*1.7)
+    if f.center then pivot=pivot:Lerp(f.center+UP*1.4,.76*(1-math.exp(-4*a))) end
+    local eye=f.eye:Lerp(f.impact,.13*math.exp(-a*5))
+    f.cam.CFrame=CFrame.lookAt(eye,pivot)*A(math.sin(84*a)*wobble,math.cos(62*a)*wobble,math.sin(48*a)*wobble*.46)
     f.cam.Focus=CF(pivot)
-    f.cam.FieldOfView=64+9*(1-math.exp(-a*3))
+    f.cam.FieldOfView=64+8*(1-math.exp(-a*3))+shock*5
 end
+
 
 -- Sweep hull and wings along the entire travelled segment, even on slow frames.
 local sweepZones={
@@ -2389,12 +2664,99 @@ local sweepZones={
     {CF(-3.52,.23,1.72),V(.16,1.26,.71)},
     {CF(3.52,.23,1.72),V(.16,1.26,.71)}
 }
+-- Cosmetic vehicles have CanQuery=false. Sweep the very same five flight
+-- volumes against a few oriented parked-van boxes, without changing map queries.
+-- Coordinates are in unscaled GLB space, with the origin between the axles.
+local vanBoxes={
+    {V(0,2.95,1.77),V(2.46,2.19,4.42)}, -- cabin rear and load compartment
+    {V(0,2.41,-3.39),V(2.44,1.65,.97)},
+    {V(0,4.45,-2.92),V(2.39,.45,.53)},
+    {V(0,1.82,-5.17),V(2.39,1.15,.91)},
+    {V(0,3,-4.58),V(2.4,.34,.45)}
+}
+for _,x in ipairs(sides) do
+    for _,z in ipairs(axles) do
+        table.insert(vanBoxes,{V(x*track,radius,z),V(.39,radius,.82)})
+    end
+end
+local worldAxes={V(1,0,0),UP,V(0,0,1)}
+local function nearVan(van,p,extra)
+    if not van or van.root.Parent~=workspace then return false end
+    return (p-van.base.Position).Magnitude<=8.7*van.scale+extra
+end
+local function projected(half,n)
+    return abs(n.X)*half.X+abs(n.Y)*half.Y+abs(n.Z)*half.Z
+end
+local function sweepVan(van,from,to,size,limit)
+    local base,s=van.base,van.scale
+    local center=base:PointToObjectSpace(from.Position)/s
+    local delta=base:PointToObjectSpace(to.Position)/s-center
+    local half=size/(2*s)
+    local mid=from:Lerp(to,.5)
+    local axes={}
+    for i,axis in ipairs({mid.RightVector,mid.UpVector,mid.LookVector}) do
+        axes[i]=V(axis:Dot(base.RightVector),axis:Dot(base.UpVector),-axis:Dot(base.LookVector))
+    end
+    -- Continuous separating-axis test with rotation sampled at mid-step.
+    local tests={}
+    local function add(n)
+        if n.Magnitude<.0001 then return end
+        n=n.Unit
+        local r=abs(n:Dot(axes[1]))*half.X+abs(n:Dot(axes[2]))*half.Y+abs(n:Dot(axes[3]))*half.Z
+        tests[#tests+1]={n,r,n:Dot(delta)}
+    end
+    for _,a in ipairs(worldAxes) do add(a) end
+    for _,a in ipairs(axes) do
+        add(a)
+        for _,b in ipairs(worldAxes) do add(a:Cross(b)) end
+    end
+    local function interval(offset,extent)
+        local enter,leave=0,math.min(1,limit)
+        local normal
+        for _,test in ipairs(tests) do
+            local n,r,speed=test[1],test[2],test[3]
+            local h=r+projected(extent,n)
+            local p=n:Dot(offset)
+            if abs(speed)<.000001 then
+                if abs(p)>h then return end
+            else
+                local t1,t2=(-h-p)/speed,(h-p)/speed
+                if t1>t2 then t1,t2=t2,t1 end
+                if t1>=enter then
+                    enter=t1
+                    normal=speed<0 and n or -n
+                end
+                leave=math.min(leave,t2)
+                if leave<enter then return end
+            end
+        end
+        if not normal then normal=delta.Magnitude>.00001 and -delta.Unit or UP end
+        return enter,normal
+    end
+    local hit
+    for _,box in ipairs(vanBoxes) do
+        local extent=box[2]
+        local t,normal=interval(center-box[1],extent)
+        if t and t<limit then
+            local p=center+delta*t-box[1]
+            local at=box[1]+V(clamp(p.X,-extent.X,extent.X),clamp(p.Y,-extent.Y,extent.Y),
+                clamp(p.Z,-extent.Z,extent.Z))
+            limit=t
+            hit={van=van,Position=base.Position+base:VectorToWorldSpace(at*s),
+                Normal=base:VectorToWorldSpace(normal)}
+        end
+    end
+    return hit,limit
+end
 local function sweep(f,nextFrame)
+    local van=f.slots[1]
+    local nearby=nearVan(van,f.pos,6+(nextFrame.Position-f.pos).Magnitude)
     local distance=math.huge
     local result
     for _,zone in ipairs(sweepZones) do
         local from=f.frame*zone[1]
-        local delta=(nextFrame*zone[1]).Position-from.Position
+        local to=nextFrame*zone[1]
+        local delta=to.Position-from.Position
         local hit=workspace:Blockcast(from,zone[2],delta,f.contact)
         -- Invisible non-solid trigger volumes are not scenery. Still hit glass,
         -- decorative map meshes, solid barriers, water and terrain.
@@ -2406,6 +2768,10 @@ local function sweep(f,nextFrame)
             distance=hit.Distance/delta.Magnitude
             result=hit
         end
+        if nearby then
+            local contact,t=sweepVan(van,from,to,zone[2],distance)
+            if contact then result,distance=contact,t end
+        end
     end
     return result,clamp(distance,0,1)
 end
@@ -2413,8 +2779,89 @@ local function clearEye(f,origin,offset)
     local hit=workspace:Raycast(origin,offset,f.ray)
     return hit and origin+offset.Unit*math.max(.08,hit.Distance-.48) or origin+offset
 end
+-- Capture only while flying. A menu, chat or RMB temporarily owns the pointer.
+local function releaseMouse(f,temporary)
+    local state=f.pointer
+    if state then
+        if temporary then
+            -- A first-person game may already have locked the mouse before launch.
+            f.input.MouseBehavior=Enum.MouseBehavior.Default
+            f.input.MouseIconEnabled=true
+        else
+            f.input.MouseBehavior=state.behavior
+            f.input.MouseIconEnabled=state.icon
+            f.pointer=nil
+        end
+    end
+    f.mouse=false
+end
+local function readControls(f,panel)
+    local input=f.input
+    f.paused=panel.unfocused or panel.inMenu or (panel.menu and panel.menu.Visible)
+        or input:GetFocusedTextBox()
+    if f.paused or not input.MouseEnabled or input:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then
+        if f.mouse then f.targetYaw,f.targetPitch=f.yaw,f.pitch end
+        releaseMouse(f,true)
+        return
+    end
+    local reset=not f.mouse
+    if not f.pointer then
+        f.pointer={behavior=input.MouseBehavior,icon=input.MouseIconEnabled}
+    end
+    input.MouseBehavior=Enum.MouseBehavior.LockCenter
+    input.MouseIconEnabled=false
+    f.mouse=true
+    -- Read once per rendered frame, not once per collision substep.
+    local d=input:GetMouseDelta()
+    if reset or f.t<.16 then return end
+    local gain=.0031*panel.sensitivity
+    f.targetYaw=f.yaw+clamp(f.targetYaw-f.yaw-clamp(d.X,-240,240)*gain,-.96,.96)
+    f.targetPitch=clamp(f.targetPitch-clamp(d.Y,-200,200)*gain*.86,-1.34,1.34)
+end
+
+local function axis(f,ui,input,dt)
+    local keys=Enum.KeyCode
+    local function held(name,key)
+        return not f.paused and (ui.held[name] or input:IsKeyDown(key)) and 1 or 0
+    end
+    local turn=held("left",keys.A)-held("right",keys.D)
+    local pitch=held("up",keys.Space)-math.max(held("down",keys.LeftControl),held("down",keys.RightControl))
+    local throttle=held("fast",keys.W)-held("slow",keys.S)
+    local launch=clamp((f.t-.18)/.5,0,1)
+    if not input.MouseEnabled then
+        -- Touch and keyboard retain spring-centred vertical control.
+        f.targetPitch=pitch*1.04
+    elseif pitch~=0 then
+        f.targetPitch=clamp(f.targetPitch+pitch*dt*1.48,-1.34,1.34)
+    end
+    f.targetYaw=f.targetYaw+turn*dt*1.78*launch
+    local dy=clamp((f.targetYaw-f.yaw)*(1-math.exp(-11*dt)),-2.36*dt,2.36*dt)*launch
+    f.yaw=f.yaw+dy
+    local desired=.21+(f.targetPitch-.21)*launch
+    f.pitch=f.pitch+clamp((desired-f.pitch)*(1-math.exp(-10*dt)),-2.18*dt,2.18*dt)
+    f.turn=damp(f.turn,dy/(dt*2.36),8.6,dt)
+    f.roll=damp(f.roll,f.turn*.85,10,dt)
+    local cruise=throttle>0 and 101 or (throttle<0 and 29 or 64)
+    f.speed=damp(f.speed,cruise,2.8,dt)
+    f.spin=(f.spin+dt*(22+f.speed*.34))%(pi*2)
+    local orientation=A(0,f.yaw,0)*A(f.pitch,0,f.roll)
+    local nextFrame=CF(f.pos+orientation.LookVector*f.speed*dt)*orientation
+    local hit,fraction=sweep(f,nextFrame)
+    f.frame=hit and f.frame:Lerp(nextFrame,fraction) or nextFrame
+    f.pos=f.frame.Position
+    return hit
+end
+
 local function impact(f,ui,hit,rig)
+    releaseMouse(f)
     f.shot=0
+    if hit.van and hit.van==f.slots[1] then
+        f.wreck=hit.van
+        f.slots[1]=nil
+        f.wreck.root.Name="TCK_Wreck"
+        f.wreck.root.Parent=f.fx
+        f.center=f.wreck.base.Position+f.wreck.base.UpVector*(2.85*f.wreck.scale)
+    end
     f.audio:stop()
     f.audio:one("impact",.78,1.06,0,.81)
     f.normal=hit.Normal
@@ -2428,6 +2875,9 @@ local function impact(f,ui,hit,rig)
     local best=-math.huge
     for _,q in ipairs({1,-1,0}) do
         local offset=back*13+side*(q*10)+UP*6
+        if f.wreck then
+            offset=(back*15+side*(q*12)+UP*8)*f.wreck.scale
+        end
         offset=offset+hit.Normal*math.max(0,5-offset:Dot(hit.Normal))
         local eye=clearEye(f,f.impact,offset)
         local d=(eye-f.impact).Magnitude
@@ -2436,55 +2886,30 @@ local function impact(f,ui,hit,rig)
     boomStep(f,rig,0)
 end
 
-local function axis(f,ui,input,dt)
-    local keys=Enum.KeyCode
-    local function held(name,key)
-        return (ui.held[name] or input:IsKeyDown(key)) and 1 or 0
-    end
-    local turn=held("left",keys.A)-held("right",keys.D)
-    local pitch=held("up",keys.Space)-math.max(held("down",keys.LeftControl),held("down",keys.RightControl))
-    local throttle=held("fast",keys.W)-held("slow",keys.S)
-    f.mouse=input:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
-    if f.mouse then
-        local cursor,screen=input:GetMouseLocation(),f.cam.ViewportSize
-        local function steer(pos,extent)
-            local d=(.5-pos/math.max(1,extent))*2
-            return math.sign(d)*clamp((abs(d)-.08)*1.58,0,1)
-        end
-        if turn==0 then turn=steer(cursor.X,screen.X) end
-        if pitch==0 then pitch=steer(cursor.Y,screen.Y) end
-    end
-    if input:GetFocusedTextBox() then turn,pitch,throttle=0,0,0 end
-    local launch=clamp((f.t-.33)/.55,0,1)
-    f.turn=damp(f.turn,turn*launch,6.8,dt)
-    f.pitch=damp(f.pitch,.21*(1-launch)+pitch*1.02*launch,5.9,dt)
-    f.yaw=f.yaw+f.turn*dt*1.48
-    f.roll=damp(f.roll,f.turn*.69,7,dt)
-    local cruise=throttle>0 and 101 or (throttle<0 and 29 or 64)
-    f.speed=damp(f.speed,cruise,2.8,dt)
-    f.spin=(f.spin+dt*(22+f.speed*.34))%(pi*2)
-    local orientation=A(0,f.yaw,0)*A(f.pitch,0,f.roll)
-    local nextFrame=CF(f.pos+orientation.LookVector*f.speed*dt)*orientation
-    local hit,fraction=sweep(f,nextFrame)
-    f.frame=hit and f.frame:Lerp(nextFrame,fraction) or nextFrame
-    f.pos=f.frame.Position
-    return hit
-end
 local function pilotView(f,ui,tr,dt)
     f.range=(f.pos-f.start).Magnitude
-    f.signal=clamp(1-f.range/2150,.08,1)
-    if f.signal<.65 and f.t>=f.nextGlitch then
-        f.nextGlitch=f.t+.5+math.random()*1.8
-        f.glitchUntil=f.t+.055+math.random()*.06
+    if f.t>=(f.checkLink or 0) then
+        f.checkLink=f.t+.16
+        local path=f.start-f.pos
+        f.obstructed=path.Magnitude>6 and workspace:Raycast(f.pos,path,f.ray)~=nil
+    end
+    local loss=f.range/1670+abs(f.turn)*.19+(f.obstructed and .34 or 0)
+    f.signal=damp(f.signal,clamp(1-loss,.06,1),6,dt)
+    local weak=1-f.signal
+    if f.t>=f.nextGlitch then
+        f.nextGlitch=f.t+(.79+math.random()*1.16)*(1-weak*.68)
+        f.glitchUntil=f.t+.065+math.random()*.064+weak*.1
     end
     local ext=f.chase
     local noisy=not (f.clean or ext)
+    local glitch=noisy and f.t<f.glitchUntil
     if f.color then
         f.color.Enabled=noisy
-        f.color.Brightness=noisy and f.t<f.glitchUntil and .12 or 0
+        f.color.Saturation=glitch and -.96 or -.39-weak*.48
+        f.color.Contrast=.15+weak*.19
+        f.color.Brightness=glitch and -.092 or 0
     end
-    local glitch=noisy and f.t<f.glitchUntil
-    local shake=noisy and (.00075+(1-f.signal)^2*.008) or 0
+    local shake=noisy and (.0013+weak^2*.011) or 0
     if glitch then shake=shake+.009 end
     local aim=CF(f.pos)*A(0,f.yaw,0)*A(f.pitch,0,f.roll*(ext and .18 or .6))
     if ext then
@@ -2500,8 +2925,17 @@ local function pilotView(f,ui,tr,dt)
 end
 
 
-local function remoteControl(api,user,input,tr,avatar,filters,ground,overlap,buttons,getGui,occupied,audio)
-    local self={clean=false}
+local function remoteControl(api,user,input,tr,avatar,filters,ground,overlap,buttons,getGui,occupied,audio,slots)
+    local self={clean=false,sensitivity=1}
+    if input.WindowFocusReleased and input.WindowFocused then
+        api:Connect(input.WindowFocusReleased,function() self.unfocused=true end)
+        api:Connect(input.WindowFocused,function() self.unfocused=false end)
+    end
+    local gameUI=game:GetService("GuiService")
+    if gameUI then
+        api:Connect(gameUI.MenuOpened,function() self.inMenu=true end)
+        api:Connect(gameUI.MenuClosed,function() self.inMenu=false end)
+    end
     local ui
     local function warnUser(ru,en) api:Notify(tr(ru,en),"warning") end
     local function closeCard()
@@ -2513,6 +2947,7 @@ local function remoteControl(api,user,input,tr,avatar,filters,ground,overlap,but
         self.flight=nil
         if not f then return end
         -- Restore independent resources first, even if a GUI or the map was removed.
+        releaseMouse(f)
         if f.root.Parent then f.root.Anchored=f.anchored end
         if f.hum.Parent then f.hum.AutoRotate=f.auto end
         if f.color then f.color:Destroy() end
@@ -2559,7 +2994,10 @@ local function remoteControl(api,user,input,tr,avatar,filters,ground,overlap,but
                 and not workspace:Raycast(root.Position,origin-root.Position,self.ray) then
                 local base=CF(hit.Position)*level.Rotation
                 local box=base*CF(0,2.24,0)
-                if #workspace:GetPartBoundsInBox(box,V(7.46,4.2,6.42),overlap)==0 then
+                local bounds=V(7.46,4.2,6.42)
+                local occupiedByVan=nearVan(slots[1],box.Position,6)
+                    and sweepVan(slots[1],box,box,bounds,1)
+                if not occupiedByVan and #workspace:GetPartBoundsInBox(box,bounds,overlap)==0 then
                     local stable=true
                     for _,z in ipairs({2.22,-2.22}) do
                         local edge=ground((base*CF(0,.6,z)).Position,1.14)
@@ -2620,8 +3058,10 @@ local function remoteControl(api,user,input,tr,avatar,filters,ground,overlap,but
         local look=base.LookVector
         local f={char=char,hum=hum,root=root,anchored=root.Anchored,auto=hum.AutoRotate,cam=cam,
             oldType=cam.CameraType,oldFov=cam.FieldOfView,oldFocus=cam.Focus,oldView=cam.CFrame,
-            clean=self.clean,t=0,nextHUD=0,nextGlitch=0,glitchUntil=0,range=0,signal=1,spin=.45,turn=0,speed=6,pitch=.21,
+            clean=self.clean,t=0,nextHUD=0,nextGlitch=.74,glitchUntil=0,range=0,signal=1,spin=.45,turn=0,speed=6,pitch=.21,
             yaw=math.atan2(-look.X,-look.Z),roll=0,start=frame.Position,frame=frame,pos=frame.Position,ray=self.ray}
+        f.targetPitch,f.targetYaw=0,f.yaw
+        f.slots,f.input=slots,input
         f.contact=RaycastParams.new()
         f.contact.FilterType=Enum.RaycastFilterType.Exclude
         f.contact.FilterDescendantsInstances={char,self.rig.root}
@@ -2630,6 +3070,9 @@ local function remoteControl(api,user,input,tr,avatar,filters,ground,overlap,but
         root.Anchored=true
         hum.AutoRotate=false
         hum.Jump=false
+        if self.menu and self.menu.Visible and api.SetMenuVisibleInstant then
+            api:SetMenuVisibleInstant(false)
+        end
         cam.CameraType=Enum.CameraType.Scriptable
         f.fx=make("Folder",workspace,{Name="TCK_LocalFX"})
         pcall(function()
@@ -2648,6 +3091,8 @@ local function remoteControl(api,user,input,tr,avatar,filters,ground,overlap,but
         local f=self.flight
         if f then
             if key=="abort" then finish() audio:one("chime",.78,.76)
+            elseif not f.shot and key=="level" then
+                f.targetPitch,f.targetYaw=0,f.yaw
             elseif not f.shot and key=="view" then f.chase=not f.chase audio:one("click",1,1.08)
             elseif not f.shot and key=="filter" then
                 self.clean=not self.clean
@@ -2691,9 +3136,10 @@ local function remoteControl(api,user,input,tr,avatar,filters,ground,overlap,but
         f.hum.Jump=false
         if f.shot then
             boomStep(f,self.rig,dt)
-            if f.shot>=2.35 then finish() buttons() end
+            if f.shot>=(f.wreck and 3.15 or 2.35) then finish() buttons() end
             return
         end
+        readControls(f,self)
         -- Short substeps bound the rotation per sweep on low frame rates.
         local remaining=math.min(dt,.2)
         while remaining>.00001 do
@@ -2733,11 +3179,13 @@ local function init(api)
     local striped=saved.striped==true
     local headlights=saved.lights~=false
     local levels={0,.25,.5,.75,1}
+    local gains={.55,.78,1,1.35,1.75}
+    local sensitivity=gains[saved.mouseGain] and saved.mouseGain or 3
     local volume=levels[saved.soundLevel] and saved.soundLevel or 4
     local audio=garageAudio(api,levels[volume])
     local hornButton
     local function save()
-        api:SaveData("garage",{striped=striped,lights=headlights,garageSize=size,vehicle=selected,soundLevel=volume})
+        api:SaveData("garage",{striped=striped,lights=headlights,garageSize=size,vehicle=selected,soundLevel=volume,mouseGain=sensitivity})
     end
     local function scale(kind)
         return sizes[size]*(kind==1 and (.395/.28) or 1)
@@ -2788,10 +3236,20 @@ local function init(api)
         end
         if removePad then removePad.Visible=drone and deployed and not flying end
         if guide then
-            guide.Text=drone and tr("F   пульт   ·   R   запуск   ·   X   выход\nW / S   скорость    A / D   курс    ПКМ   мышь\nПробел / Ctrl   высота    C   вид    V   помехи",
-                "F   console   ·   R   launch   ·   X   exit\nW / S   speed    A / D   turn    RMB   mouse\nSpace / Ctrl   altitude    C   view    V   filter")
-                or tr("E   сесть / выйти   ·   в воздухе — посадка\nW / S   тяга и тормоз    A / D   поворот\nПробел   набор высоты    Ctrl   снижение",
-                "E   enter / exit   ·   in flight — land\nW / S   throttle and brake    A / D   turn\nSpace   climb    Ctrl   descend")
+            if selected==1 then
+                guide.Text=input.KeyboardEnabled and tr(
+                    "W / S   вперёд и назад    A / D   руль\nE   сесть / выйти    G   сигнал\nНа месте поворачиваются только колёса.",
+                    "W / S   drive and reverse    A / D   steer\nE   enter / exit    G   horn\nOnly the wheels turn while stopped.")
+                    or tr("Используй джойстик для движения.","Use the joystick to drive.")
+            elseif drone and not input.KeyboardEnabled then
+                guide.Text=tr("Открой пульт у установки.\nСтрелки   поворот и высота    + / −   скорость",
+                    "Open the console nearby.\nArrows   turn and climb    + / −   speed")
+            else
+                guide.Text=drone and tr("F   пульт   ·   R   запуск   ·   X   выход\nМышь   курс    Q   горизонт    ПКМ   курсор\nW / S   скорость    C   вид    V   помехи",
+                    "F   console   ·   R   launch   ·   X   exit\nMouse   steer    Q   level    RMB   cursor\nW / S   speed    C   view    V   filter")
+                    or tr("E   сесть / выйти   ·   в воздухе — посадка\nW / S   тяга и тормоз    A / D   поворот\nПробел   набор высоты    Ctrl   снижение",
+                    "E   enter / exit   ·   in flight — land\nW / S   throttle and brake    A / D   turn\nSpace   climb    Ctrl   descend")
+            end
         end
         if drone then
             action.Text=flying and tr("Завершить полёт   [X]","End flight   [X]")
@@ -2833,7 +3291,7 @@ local function init(api)
         return workspace:Raycast(p,-UP*len,ray)
     end
     remote=remoteControl(api,user,input,tr,avatar,filters,ground,overlap,buttons,
-        function() return gui end,function() return closed or active~=nil end,audio)
+        function() return gui end,function() return closed or active~=nil end,audio,slots)
     local function dress()
         if active then undress() return end
         local char=user.Character
@@ -2899,6 +3357,7 @@ local function init(api)
         audio:stop()
         release()
         if not m then return end
+        if m.driving and m.hum.Parent then m.hum:Move(ZERO,false) end
         if m.minZoom and user.CameraMinZoomDistance==m.zoom then user.CameraMinZoomDistance=m.minZoom end
         if m.vel then m.vel:Destroy() end
         if m.align then m.align:Destroy() end
@@ -2993,18 +3452,50 @@ local function init(api)
         local hum,root,char=m.hum,m.root,m.char
         local pos=root.Position
         local s=rig.scale
-        local yaw=yawAt(root.CFrame)
         if (pos-m.pos).Magnitude>14 then
-            m.pos,m.yaw,m.last=pos,yaw,nil
+            m.pos,m.yaw,m.last=pos,yawAt(root.CFrame),nil
             m.speed,m.brake=0,0
         end
         local delta=pos-m.pos
         m.pos=pos
-        local diff=yaw-m.yaw
-        diff=math.atan2(math.sin(diff),math.cos(diff))
-        local turn=diff*(1-math.exp(-13*dt))
-        m.yaw=m.yaw+turn
+        local travel=V(delta.X,0,delta.Z)
+        local travelled=travel.Magnitude
+        if travelled<math.max(.0005,dt*.12) then travelled=0 end
+        local forward=V(-math.sin(m.yaw),0,-math.cos(m.yaw))
+        local function key(k) return input:IsKeyDown(k) and 1 or 0 end
+        local gas,back=key(Enum.KeyCode.W),key(Enum.KeyCode.S)
+        local left,right=key(Enum.KeyCode.A),key(Enum.KeyCode.D)
+        local driving=gas+back+left+right>0 and not input:GetFocusedTextBox()
+            and not remote.unfocused and not remote.inMenu
+        local steer=0
+        if driving then
+            steer=(left-right)*.6
+        elseif travelled>0 then
+            -- Follow the actual path on touch and gamepads, including reversing.
+            local diff=math.atan2(-travel.X,-travel.Z)-m.yaw
+            local facing=math.cos(diff)
+            if facing<-.68 then m.backing=true
+            elseif facing>-.2 then m.backing=false end
+            if m.backing then diff=diff+pi end
+            steer=clamp(math.atan2(math.sin(diff),math.cos(diff))*1.65,-.6,.6)
+            if m.backing then steer=-steer end
+        end
+        m.steer=damp(m.steer,steer,11,dt)
+        -- Bicycle model. Steering on the spot moves the front wheels only.
+        local distance=travelled>0 and travel:Dot(forward) or 0
+        if not driving and travelled>0 then
+            distance=m.backing and -travelled or travelled
+        end
+        if hum.FloorMaterial~=material.Air then
+            m.yaw=m.yaw+distance*math.tan(m.steer)/(7.74*s)
+        end
         local fwd=V(-math.sin(m.yaw),0,-math.cos(m.yaw))
+        if driving then
+            hum:Move(fwd*(gas-back),false)
+        elseif m.driving then
+            hum:Move(ZERO,false)
+        end
+        m.driving=driving
         local foot=height(hum,root,char)
         local floor=pos-UP*foot
         local normal=UP
@@ -3019,16 +3510,12 @@ local function init(api)
         local along=fwd-m.normal*fwd:Dot(m.normal)
         local base=CFrame.lookAt(floor,floor+along,m.normal)
         rig.base=base
-        local distance=delta:Dot(base.LookVector)
         local speed=clamp(distance/dt,-100,100)
         local previous=m.speed
         m.speed=damp(previous,speed,14,dt)
         local decel=(abs(previous)-abs(m.speed))/dt
         m.brake=math.max(m.brake-dt,0)
         if decel>12 and abs(previous)>2 then m.brake=.32 end
-        local steer=clamp(turn/dt*.092,-.44,.44)
-        if m.speed<-.6 then steer=-steer end
-        m.steer=damp(m.steer,steer,14,dt)
         m.spin=(m.spin-distance/(rig.radius*s))%(2*pi)
         m.roll=damp(m.roll,clamp(-m.steer*m.speed*.005,-.043,.043),9,dt)
         m.pitch=damp(m.pitch,clamp((m.speed-previous)/dt*.00048,-.033,.033),10,dt)
@@ -3348,6 +3835,7 @@ local function init(api)
             if key==keys.X then remote:command("abort")
             elseif key==keys.C then remote:command("view")
             elseif key==keys.V then remote:command("filter")
+            elseif key==keys.Q then remote:command("level")
             else return false end
         elseif key==keys.G then
             -- Let AXAHUB handle its own bindings even if the user rebinds the menu.
@@ -3375,6 +3863,20 @@ local function init(api)
         {Id="van",Color=api.Colors.Accent,AutoButtonColor=true,TextSize=16})
     status=api:CreateLabel("",{Id="van_state"})
     status.Size=UDim2.new(1,0,0,24)
+    -- Releasing the pointer must work even when the hub hotkey was rebound.
+    local ancestor=status.Parent
+    while ancestor and ancestor.Name~="MainFrame" do ancestor=ancestor.Parent end
+    remote.menu=ancestor
+    remote.sensitivity=gains[sensitivity]
+    if input.MouseEnabled then
+        api:CreateDropdown(tr("Чувствительность мыши Герани","Geran mouse sensitivity"),
+            {"55 %","78 %","100 %","135 %","175 %"},sensitivity,function(_,index)
+                if closed or not gains[index] then return end
+                sensitivity=index
+                remote.sensitivity=gains[index]
+                save()
+            end,{Id="geran_sensitivity"})
+    end
     recall=api:CreateButton(tr("Вызвать сюда","Bring here"),function()
         if not active then safeAction(true,true) end
     end,{Id="garage_recall",AutoButtonColor=true,Size=UDim2.new(1,0,0,36)})

@@ -1,6 +1,6 @@
 ## RU
 
-**busikTSK 3.1.1** · Бусик ТЦК, Потужнолёт и Герань
+**busikTSK 3.2** · Бусик ТЦК, Потужнолёт и Герань
 
 Включи аддон, открой «Транспорт» и выбери модель. Нажми на превью, чтобы сменить ракурс.
 
@@ -17,19 +17,25 @@
 На ровной площадке нажми **«Поставить установку»**. Она появится рядом и будет направлена туда, куда смотрит персонаж. Подойди, нажми **F**, затем **«Запуск»** или **R**. Игрок остаётся на месте, камера летит с Геранью.
 
 - **W / S** — ускориться или замедлиться. Без нажатия поддерживается крейсерская скорость.
-- **A / D** — поворот. **Пробел / Ctrl** — набор высоты и снижение. Отпусти клавиши, чтобы выровняться.
-- **ПКМ** — удерживай и веди курсор от центра экрана для поворота и изменения высоты.
+- **Мышь** — веди Герань по горизонтали и вертикали. Убери руку с мыши, чтобы сохранить курс и наклон. **Q** выравнивает полёт. В гараже сохраняется один из пяти уровней чувствительности.
+- **ПКМ** — удерживай для работы с курсором. При открытии чата или меню курсор освобождается автоматически.
+- **A / D** — поворот. **Пробел / Ctrl** — набор высоты и снижение.
 - **C** — вид с борта или сзади. **V** — переключить помехи на экране, радиошум и тряску. **X** — сразу завершить полёт.
 - На телефоне нажми «Пульт Герани». Стрелки отвечают за поворот и высоту, **+ / −** за скорость.
 
-На экране видны скорость, курс, высота над поверхностью и расстояние до установки. При столкновении внешняя камера показывает взрыв и через 2,35 секунды возвращается к игроку. Открой пустую установку по **F**, чтобы удалить или заменить её. В гараже можно вызвать новую в другом месте.
+На экране видны скорость, курс, высота и расстояние до установки. В бортовой камере помехи и радиошум усиливаются вдали от установки, на поворотах и за препятствиями.
+
+При столкновении внешняя камера показывает вспышку, разлёт искр, пыль и дым. Через 2,35 секунды камера возвращается к игроку. Нажми **F** у пустой установки, чтобы удалить или заменить её.
+
+Чтобы увидеть взрыв бусика, припаркуй его по **E**, отойди и поставь установку. При прямом попадании в свой бусик разлетаются панели, стекло и колесо, загорается моторный отсек. Внешняя камера работает 3,15 секунды. После этого в гараже можно вызвать новый бусик.
 
 ### Форма ВСУ
 
-Нажми **«Надеть форму ВСУ»**. Форма повторяет движения аватара R6 или R15. Одежда, аксессуары и предметы в руках скрываются только у тебя. Повторное нажатие возвращает прежний вид. Инвентарь не меняется.
+Нажми **«Надеть форму ВСУ»**. Шлем с защитными очками и гарнитурой, жилет с рацией и подсумками, рюкзак и наколенники повторяют движения аватара R6 или R15. Одежда, аксессуары и предметы в руках скрываются только у тебя. Повторное нажатие возвращает прежний вид. Инвентарь не меняется.
 
 ### Бусик и Потужнолёт
 
+- **Бусик** — **W / S** вперёд и назад, **A / D** поворачивают передние колёса. Кузов меняет направление только при движении. При езде задним ходом поворот идёт в обратную сторону.
 - **E** — выйти или снова сесть рядом с дверью или кабиной. «Вызвать сюда» вернёт транспорт со стоянки.
 - **W / S** — тяга и тормоз самолёта, **A / D** — поворот, **Пробел / Ctrl** — вверх и вниз.
 - **E в воздухе** — посадка с выходом. Повторное нажатие отменяет посадку.
@@ -38,7 +44,7 @@
 
 ## EN
 
-**busikTSK 3.1.1** · TCK van, barrel biplane and Geran
+**busikTSK 3.2** · TCK van, barrel biplane and Geran
 
 Enable the addon and pick a model under **Vehicle**. Tap the preview to change the angle.
 
@@ -55,19 +61,25 @@ Set **Addon volume** from 0 to 100%. The default is 75%. This setting is saved a
 Stand on level ground and choose **Deploy launcher**. It appears nearby, facing the same way as your character. Press **F** nearby, then **Launch** or **R**. The character stays put while the camera follows the aircraft.
 
 - **W / S** — accelerate or slow down. Release to cruise.
-- **A / D** — turn. **Space / Ctrl** — climb or descend. Release to level off.
-- **Right mouse button** — hold and move the pointer off centre to steer.
+- **Mouse** — move to steer and pitch. Stop moving the mouse to hold the heading and pitch. **Q** levels the aircraft. Choose one of five saved sensitivity levels in the garage.
+- Hold **RMB** to use the cursor. Opening chat or the menu releases it automatically.
+- **A / D** — turn. **Space / Ctrl** — climb or descend.
 - **C** — onboard or chase camera. **V** — toggle visual interference, radio noise and shake. **X** — end the flight immediately.
 - On touchscreens tap **Geran console**. Use the arrows to turn and change altitude, and **+ / −** for speed.
 
-The display shows speed, heading, height above ground and distance from the launcher. On impact the camera cuts to an outside view of the explosion, then returns after 2.35 seconds. Press **F** to remove or replace the empty launcher. You can also deploy a new one elsewhere from the garage.
+The display shows speed, heading, height above ground and distance from the launcher. Turns, distance and obstructions increase radio noise and video interference in the onboard view.
+
+On impact an external camera shows the flash, sparks, dust and smoke. It returns after 2.35 seconds. Press **F** to remove or replace the empty launcher.
+
+To try the van effect, park with **E**, walk away and deploy the launcher. A direct hit on your parked van sends panels, glass and a wheel flying and starts an engine fire. The camera returns after 3.15 seconds. You can then spawn another van.
 
 ### AFU uniform
 
-Select **Wear AFU uniform** to switch your R6 or R15 avatar to a local uniform. Clothing, accessories and held items are hidden only on your screen. Press again to restore your appearance. Your inventory is unchanged.
+Select **Wear AFU uniform** to switch your R6 or R15 avatar to a local uniform with a helmet, goggles, headset, radio, vest, pouches, backpack and knee pads. Clothing, accessories and held items are hidden only on your screen. Press again to restore your appearance. Your inventory is unchanged.
 
 ### Van and barrel plane
 
+- **Van** — **W / S** drive forward and reverse. **A / D** steer the front wheels. The body turns only while moving. Steering reverses when backing up.
 - **E** — exit or board near the doors or cockpit. **Bring here** recalls a parked vehicle.
 - **W / S** — plane throttle and brake. **A / D** — turn. **Space / Ctrl** — climb and descend.
 - **E in flight** — land and exit. Press again to cancel landing.
