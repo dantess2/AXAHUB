@@ -20,8 +20,9 @@ local function exchange(m)
     end
     return read(nextToken())
 end
+local sockets=arg[2]=="ws" and {} or nil
 local function client(id)
-    local env=setmetatable({arg={"builtin","pair"},pairId=id,pairExchange=exchange},{__index=_G})
+    local env=setmetatable({arg={"builtin","pair"},pairId=id,pairExchange=exchange,pairSockets=sockets},{__index=_G})
     env._G=env
     return assert(loadfile(arg[1],"t",env))()
 end
@@ -41,7 +42,7 @@ b.toggle()
 advance(30)
 assert(a.online() and b.online() and b.houseModel())
 b.shoot("rpg",5,6)
-advance(65)
+advance(arg[2]=="normal" and 65 or 150)
 local mask=a.state().kit.items[1].c
 assert(mask and mask:find("[1-9a-f]"),"remote impact did not reach house owner")
 assert(b.received().kit.items[1].c==mask,"owner damage did not return to shooter")

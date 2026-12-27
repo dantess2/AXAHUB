@@ -1,4 +1,4 @@
--- busikTSK / Garage 7.1  •  AXAHUB API 9
+-- busikTSK / Garage 7.2  •  AXAHUB API 9
 -- Выбери транспорт, нажми «Сесть». E — выход / посадка рядом с транспортом.
 -- Самолёт: W/S — тяга и тормоз, A/D — курс, Space/Ctrl — вверх и вниз.
 -- E в воздухе — прыжок с парашютом.
@@ -7,7 +7,7 @@
 -- FPV: W/S — тяга, A/D — боковое движение, Space/Ctrl — высота, Q — тормоз.
 -- 1 / 2 — АК / РПГ. ЛКМ — огонь, ПКМ / Z — 2×, C — вид, R — смена магазина, X — убрать.
 -- Бусик: Ctrl в повороте — занос. Питбайк: Ctrl + W — свеча. E — выйти.
--- Синхронизация по кнопке для участников 7.1 на одном сервере. Для полёта нужны разрешённые игрой перемещения персонажа.
+-- Синхронизация по кнопке для участников 7.2 на одном сервере. Для полёта нужны разрешённые игрой перемещения персонажа.
 -- GLB 3837551058b5898614f194c9416fe342002f2112. При отсутствии сети и кэша
 -- используется встроенная геометрия фургона. Биплан работает автономно.
 local V, CF, A = Vector3.new, CFrame.new, CFrame.Angles
@@ -3861,10 +3861,11 @@ local function networkScene(api,user,scene,audio,tr,label,getState,onHit)
     local host=type(api.Garage)=="table" and api.Garage or nil
     local room=host and host.Room or (tostring(game.PlaceId)..":"..tostring(game.JobId))
     local peers=scene.peers
-    local net={seq=scene.syncSeq or 0,next=0,retry=0,last=-100,backoff=1}
+    local net={seq=scene.syncSeq or 0,next=0,retry=0,last=-100,backoff=.25}
     local skipEvent=scene.last
     -- Do not publish recent local shots or replay a pre-join explosion.
-    scene.battle.hits={}
+    scene.battle.hits,scene.battle.impacts={},{}
+    scene.battle.joinSeq=scene.battle.seq
     local function status(text,color)
         if label.Text~=text then label.Text=text label.TextColor3=color end
     end
@@ -3892,8 +3893,11 @@ local function networkScene(api,user,scene,audio,tr,label,getState,onHit)
         local period=scene.now-(r.sampleTime or -5)
         local offset=r.target and target.Position-r.target.Position or ZERO
         if moving and period>.02 and period<.55 and offset.Magnitude<period*175 then
-            r.velocity=offset/period
-            r.predict=math.min(.18,period*1.12)
+            -- Smooth uneven arrival intervals. Never coast through a stop or reversal.
+            local v=offset/period
+            if r.velocity and r.velocity:Dot(v)>0 then v=r.velocity:Lerp(v,.64) end
+            r.velocity=v
+            r.predict=math.min(.27,period*1.25)
         else r.velocity,r.predict=ZERO,0 end
         r.target,r.sampleTime=target,scene.now
     end
@@ -3944,8 +3948,8 @@ local function networkScene(api,user,scene,audio,tr,label,getState,onHit)
         if x.h2 then scene:blast(x.h2,r,fresh) end
     end
     local function fleet(p,s)
-        p.moreFleet=false
         if s.partial then return end
+        p.moreFleet=false
         local old,nextSet=p.parked or {},{}
         for _,x in ipairs(s.fleet or {}) do
             local r=old[x.i]
@@ -4022,11 +4026,16 @@ local function networkScene(api,user,scene,audio,tr,label,getState,onHit)
             if s.v and s.v.h then onHit(1,s.v) end
             if s.p and s.p.h then onHit(2,s.p) end
             for _,x in ipairs(s.fleet or {}) do if x.h then onHit(x.k,x) end end
+            if row.cache then net.cache=row.cache end
             net.last=scene.now
             if net.ws then net.socketFailures=0 end
             return
         end
         local prior=peers[id]
+        if not prior and (row.patch or row.same) then
+            net.idle,net.next=nil,scene.now
+            return
+        end
         if row.same or (prior and row.rev and prior.rev==row.rev) then
             if prior and prior.rev==row.rev then prior.at=scene.now-(row.age or 0)*.001 end
             return
@@ -4041,7 +4050,20 @@ local function networkScene(api,user,scene,audio,tr,label,getState,onHit)
             peers[id]=p
         end
         p.at=scene.now-(row.age or 0)*.001
+        -- A motion delta may arrive while the one-model-per-frame loader
+        -- is still catching up. Keep its complete list for subsequent frames.
+        local old=p.state
+        if s.partial and old and old.fleet then s.fleet=old.fleet end
+        if s.kit and s.kit.partial and old and old.kit then s.kit.items=old.kit.items end
+        if net.ws and row.rev and (not p.rev or p.rev:sub(1,36)~=row.rev:sub(1,36)) then
+            -- Acknowledge a new layout promptly, even if we are standing still.
+            net.idle=nil
+            scene.dirty=true
+        end
         p.state,p.rev=s,row.rev
+        if s.a~=0 or (s.d and s.d.m==1) or (s.kit and (s.kit.riding or s.kit.w>0)) then
+            net.activeUntil=scene.now+.55
+        end
         rigs(p,s)
         scene.battle:peer(p,s)
         fleet(p,s)
@@ -4063,6 +4085,11 @@ local function networkScene(api,user,scene,audio,tr,label,getState,onHit)
         local packet=http:JSONDecode(body)
         if packet.v~=4 or (packet.room and packet.room~=room) then error("garage protocol") end
         if packet.gone then remove(packet.gone) return end
+        if packet.refresh then
+            net.cache,net.idle,net.next=nil,nil,scene.now
+            scene.dirty=true
+            return
+        end
         local seen={}
         for _,row in ipairs(packet.peers) do
             seen[row.uid]=true
@@ -4075,12 +4102,15 @@ local function networkScene(api,user,scene,audio,tr,label,getState,onHit)
         if packet.full then
             for id in pairs(peers) do if not seen[id] then remove(id) end end
         end
-        net.backoff,net.failed=1,nil
+        net.backoff,net.failed=.25,nil
     end
     local function draw(p,dt)
         if scene.buildCredit and p.moreRigs then rigs(p,p.state,true) end
-        if scene.buildCredit and p.moreItems then scene.battle:peer(p,p.state,true) end
-        if scene.buildCredit and p.moreFleet then fleet(p,p.state) end
+        if scene.buildCredit and p.moreItems then
+            p.state.kit.partial=nil
+            scene.battle:peer(p,p.state,true)
+        end
+        if scene.buildCredit and p.moreFleet then p.state.partial=nil fleet(p,p.state) end
         local s=p.state
         local char=p.player.Character
         local root=char and char:FindFirstChild("HumanoidRootPart")
@@ -4123,7 +4153,16 @@ local function networkScene(api,user,scene,audio,tr,label,getState,onHit)
         if leaving then m.leave=true else
             m.state=getState()
             if m.state.e==skipEvent then m.state.e=nil end
-            if not net.ws and not net.relay then
+            if not net.relay then
+                m.delta=true
+                local k=m.state.kit
+                if k.items then
+                    m.cache=scene.battle.layout
+                    if net.cache==m.cache and not (k.riding or k.mount) then
+                        m.reuse=true
+                        k.items=nil
+                    end
+                end
                 local known={}
                 for id,p in pairs(peers) do if p.rev then known[id]=p.rev end end
                 if next(known) then m.known=known end
@@ -4180,7 +4219,7 @@ local function networkScene(api,user,scene,audio,tr,label,getState,onHit)
     end
     local function disconnect(ws)
         if ws~=net.ws then return end
-        net.ws=nil
+        net.ws,net.cache,net.idle=nil,nil,nil
         net.socketFailures=(net.socketFailures or 0)+1
         if post and net.socketFailures>=2 then connect=nil end
         net.retry=scene.now+net.backoff
@@ -4222,7 +4261,7 @@ local function networkScene(api,user,scene,audio,tr,label,getState,onHit)
         self.begin=self.begin or t
         if self.closed then return end
         if self.busy then
-            if t-self.busy<9 then return end
+            if t-self.busy<4 then return end
             -- Do not let a hung attempt block all later connections.
             self.busy=nil
             self.failed=true
@@ -4230,7 +4269,7 @@ local function networkScene(api,user,scene,audio,tr,label,getState,onHit)
         end
         if self.ws and t-math.max(self.started,self.last)>7 then disconnect(self.ws) end
         if ((scene.last and scene.last.i~=self.sent) or scene.battle.seq~=self.round
-            or self.activity~=scene.activity()) and t>=(self.sentAt or 0)+(self.ws and .051 or .16) and not self.failed then
+            or scene.dirty or self.activity~=scene.activity()) and t>=(self.sentAt or 0)+(self.ws and .051 or self.relay and .13 or .105) and not self.failed then
             self.next=t
         end
         if not self.ws and connect and t>=self.retry then
@@ -4247,13 +4286,15 @@ local function networkScene(api,user,scene,audio,tr,label,getState,onHit)
             if not data then self.next=t+.075 return end
             self.sent,self.sentAt,self.round=scene.last and scene.last.i,t,scene.battle.seq
             self.activity=scene.activity()
+            scene.dirty=nil
             if self.ws then
                 local moving=scene.glide or scene.chute or scene.moving
                 self.next=t+(moving and .064 or .23)
                 if not pcall(function() self.ws:Send(data) end) then disconnect(self.ws) end
             else
                 -- One outstanding poll. Slow down when alone and idle.
-                self.next=t+((scene.moving or scene.glide or scene.chute) and .18 or count>0 and .23 or .32)
+                local moving=scene.moving or scene.glide or scene.chute or (self.activeUntil or 0)>t
+                self.next=t+(moving and (self.relay and .14 or .115) or count>0 and .19 or .32)
                 self.busy=t
                 api:Spawn(function()
                     if self.closed or self.busy~=t then return end
@@ -4659,10 +4700,11 @@ local function breakSections(r,pattern,scene,instant)
             part.CanCollide=false
             part.CanQuery=false
             r.boxes[i][3]=true
+            local cheap=instant or #scene.battle.fx>=32
             if part.Name=="Window" then
                 part.Transparency=1
-                if not instant then scene.battle:shatter(part) end
-            elseif instant then
+                if not cheap then scene.battle:shatter(part) end
+            elseif cheap then
                 local v=r.boxes[i][1]
                 scene.battle:settle(part,r.base*V(v.X,0,v.Z))
             else
@@ -4675,34 +4717,50 @@ local function breakSections(r,pattern,scene,instant)
     r.cut=pattern
 end
 local function fracture(r,p,scene,light,rpg)
-    local power=rpg and .24 or light and .5 or 1
-    local localHit=r.base:PointToObjectSpace(p)
-    local flags={}
-    for i,part in ipairs(r.parts) do
-        local box=r.boxes[i]
-        local d=localHit-box[1]
-        local h=box[2]
-        local nearest=V(math.max(abs(d.X)-h.X,0),math.max(abs(d.Y)-h.Y,0),math.max(abs(d.Z)-h.Z,0))
-        local gone=r.lost[i] or nearest.Magnitude<(r.slot=="net" and 2.6 or 5.4)*power
-        flags[i]=gone and "1" or "0"
+    local power=rpg and .64 or light and .5 or 1
+    local h=r.base:PointToObjectSpace(p)
+    local radius=(r.slot=="net" and 2.6 or 5.4)*power
+    local flags,changed={},false
+    for i,box in ipairs(r.boxes) do
+        local c,e=box[1],box[2]
+        local x=math.max(abs(h.X-c.X)-e.X,0)
+        local y=math.max(abs(h.Y-c.Y)-e.Y,0)
+        local z=math.max(abs(h.Z-c.Z)-e.Z,0)
+        local hit=x*x+y*y+z*z<radius*radius
+        if hit and not r.lost[i] then changed=true end
+        flags[i]=(hit or r.lost[i]) and "1" or "0"
     end
-    -- Lose upper panels when their immediate supports have been blown away.
+    if not changed then return end
+    -- Bucket supports by height to avoid scanning an entire house per tile.
     if r.slot=="house" and not rpg then
+        local levels={}
+        for i,box in ipairs(r.boxes) do
+            local level=math.floor(box[1].Y/3.4)
+            local row=levels[level] or {}
+            row[#row+1]=i
+            levels[level]=row
+        end
         for i,box in ipairs(r.boxes) do
             local a=box[1]
-            if flags[i]=="0" and a.Y>3 and (r.parts[i].Position-p).Magnitude<10*power then
+            if flags[i]=="0" and a.Y>3 and (a-h).Magnitude<10*power then
                 local support=false
-                for j,b in ipairs(r.boxes) do
-                    local delta=a-b[1]
-                    if flags[j]=="0" and delta.Y>.14 and delta.Y<=3.4 and abs(delta.X)<3.15 and abs(delta.Z)<3.15 then
-                        support=true break
+                local level=math.floor(a.Y/3.4)
+                for l=level-1,level do
+                    for _,j in ipairs(levels[l] or {}) do
+                        local v=r.boxes[j][1]
+                        local dy=a.Y-v.Y
+                        if flags[j]=="0" and dy>.14 and dy<=3.4 and abs(a.X-v.X)<3.15 and abs(a.Z-v.Z)<3.15 then
+                            support=true break
+                        end
                     end
+                    if support then break end
                 end
                 if not support then flags[i]="1" end
             end
         end
     end
     breakSections(r,table.concat(flags),scene,false)
+    scene.dirty=true
 end
 
 -- Animate shoulder and hip offsets on the rendered rig, restoring each joint
@@ -4756,7 +4814,7 @@ end
 local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,ground,filters,current,leave,saveSettings)
     local uid=tostring(user.UserId)
     local function id() return math.random(1,1000000000) end
-    local b={items={},order={},w=0,ammo=30,next=0,kick=0,fire=false,hits={},seq=0,life=id(),untilTime=0,fx={},spin=0}
+    local b={items={},order={},w=0,ammo=30,next=0,kick=0,fire=false,hits={},impacts={},seq=0,life=id(),untilTime=0,fx={},spin=0}
     local function drop(t,k)
         if t[k] then dispose(t[k]) t[k]=nil end
     end
@@ -4810,6 +4868,7 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         box[2]=t>.5 and V(.12,2.99,1.49) or V(1.49,2.99,.12)
     end
     function b:toggle(r)
+        scene.dirty=true
         r.open=not r.open
         audio:one("door",.7,r.open and 1.15 or .92)
     end
@@ -4825,6 +4884,7 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         if not r or self.items[r.id]~=r then return end
         if r==self.rideItem then self:dismount() end
         if r==self.stationItem then self:off() end
+        scene.dirty=true
         self.items[r.id]=nil
         for i,v in ipairs(self.order) do
             if v==r then table.remove(self.order,i) break end
@@ -4851,6 +4911,7 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         local r=create(k,at,i,alt)
         if n>=10 then b:erase(first) end
         b.items[i]=r
+        scene.dirty=true
         b.order[#b.order+1]=r
         countLabel(k)
         audio:one("latch",.8,.93)
@@ -4865,6 +4926,7 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
     end
     local function ruin(r,player)
         if r.broken then return end
+        scene.dirty=true
         r.broken=true
         if r.slot=="crate" then crateAlert(player) end
         if r==b.rideItem then b:dismount() end
@@ -4965,6 +5027,7 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         drop(self,"fallen")
         show()
         self.life=id()
+        self.impacts={}
         self.stunt=false
         scene.slide=false
         if full then
@@ -5158,26 +5221,47 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
             animate({part=chip,shard=V(math.sin(i)*3,i%4,math.cos(i)*3),life=.42})
         end
     end
-    local rubble=setmetatable and setmetatable({},{__mode="k"}) or {}
+    local rubble={}
     function b:settle(p,point)
         local s=p.Size
         local w,h,d,tilt=s.X,s.Y,s.Z,CFrame.identity
         if s.X<math.min(s.Y,s.Z) then w,h,tilt=s.Y,s.X,A(0,0,pi/2)
         elseif s.Z<s.Y then h,d,tilt=s.Z,s.Y,A(pi/2,0,0) end
         local y=point.Y
-        for other,q in pairs(rubble) do
-            if not other.Parent then rubble[other]=nil
-            elseif abs(q.x-point.X)<(w+q.w)*.5 and abs(q.z-point.Z)<(d+q.d)*.5 and q.floor<=point.Y+1 then
-                y=math.max(y,q.top)
+        local tile={x=point.X,z=point.Z,w=w,d=d,floor=point.Y}
+        -- At late join, a large damaged house can have hundreds of fragments.
+        -- Compare only fragments sharing a horizontal cell.
+        for x=math.floor((point.X-w*.5)/8),math.floor((point.X+w*.5)/8) do
+            for z=math.floor((point.Z-d*.5)/8),math.floor((point.Z+d*.5)/8) do
+                local key=x..":"..z
+                local cell=rubble[key]
+                if not cell then
+                    cell=setmetatable and setmetatable({},{__mode="k"}) or {}
+                    rubble[key]=cell
+                end
+                for other,q in pairs(cell) do
+                    if not other.Parent then cell[other]=nil
+                    elseif abs(q.x-point.X)<(w+q.w)*.5 and abs(q.z-point.Z)<(d+q.d)*.5 and q.floor<=point.Y+1 then
+                        y=math.max(y,q.top)
+                    end
+                end
+                cell[p]=tile
             end
         end
         p.CFrame=CF(point.X,y+h*.5+.012,point.Z)*tilt
-        rubble[p]={x=point.X,z=point.Z,w=w,d=d,top=y+h+.012,floor=point.Y}
+        tile.top=y+h+.012
     end
     function b:fall(part,v,i)
         animate({part=part,fall=true,v=v,spin=V(i%5-2,i%3,2.4),life=2.4})
     end
     local function effects(dt)
+        if scene.now>=(b.pruneAt or 0) then
+            b.pruneAt=scene.now+6
+            for key,cell in pairs(rubble) do
+                for piece in pairs(cell) do if not piece.Parent then cell[piece]=nil end end
+                if not next(cell) then rubble[key]=nil end
+            end
+        end
         for i=#b.fx,1,-1 do
             local e=b.fx[i]
             local p=e.part
@@ -5331,8 +5415,34 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         local floor=ground(at,2048)
         return floor and at.Y-floor.Position.Y>10
     end
+    -- Buildings are owned by their creator. Resolve against that player's
+    -- geometry, including near misses on terrain and neighbouring panels.
+    local function structures(s,peer)
+        if peer then
+            if s.n<=peer.joinSeq or peer.blasts[s.n] then return false end
+            peer.blasts[s.n]=true
+        elseif s.n>(b.joinSeq or 0) then
+            local impact={n=s.n,k=s.k,z=s.z,light=s.light}
+            if s.s=="house" or s.s=="net" then impact.s,impact.u,impact.j=s.s,s.u,s.j end
+            b.impacts[#b.impacts+1]={s=impact,t=scene.now}
+            if #b.impacts>6 then table.remove(b.impacts,1) end
+            scene.dirty=true
+        end
+        if s.u==uid and (s.s=="house" or s.s=="net") then
+            local direct=b.items[s.j]
+            if not direct or direct.slot~=s.s then return false end
+        end
+        local z=pos(s.z)
+        for _,r in ipairs(b.order) do
+            if r.parts and (r.base.Position-z).Magnitude<35 then
+                fracture(r,z,scene,s.k==4 and s.light,s.k==2)
+            end
+        end
+        return true
+    end
     local function apply(s,from)
         local z=pos(s.z)
+        if s.k==2 or s.k==4 then structures(s,scene.peers[from]) end
         if s.k==4 and not b.dead then
             local root=rootOf(user)
             local radius=s.light and 16 or 6
@@ -5385,10 +5495,6 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
                         break
                     end
                 end
-            end
-        elseif s.s=="house" or s.s=="net" then
-            if r and r.slot==s.s and (r.base.Position-z).Magnitude<34 and (s.k==2 or s.k==4) then
-                fracture(r,z,scene,s.k==4 and s.light,s.k==2)
             end
         elseif (s.k==2 or s.k==1) and (s.s=="v" or s.s=="p") then
             local vehicle
@@ -5644,18 +5750,38 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         k.riding=self.rideItem and self.rideItem.id
         k.mount=self.station and self.stationItem.id or nil
         if #self.order>0 then
+            -- A changing vehicle or aim should not resend dozens of static props.
+            local same=self.rows and #self.rows==#self.order
             k.items={}
             for i,r in ipairs(self.order) do
-                local row={i=r.id,alt=r.alt or nil,k=r.slot,f=point(r.base),o=r.open or nil,x=r.broken or nil,c=packMask(r)}
+                if r.sentBase~=r.base then r.sentBase,r.sentPose=r.base,point(r.base) end
+                local row={i=r.id,alt=r.alt or nil,k=r.slot,f=r.sentPose,o=r.open or nil,x=r.broken or nil,c=packMask(r)}
                 if r.slot=="bike" then row.t=round(r.turn) end
                 if r.slot=="auto" and not r.broken then row.d=vector(r.dir) end
+                local prev=same and self.rows[i]
+                local d,a=row.d,prev and prev.d
+                if not prev or prev.i~=row.i or prev.k~=row.k or prev.alt~=row.alt or prev.f~=row.f
+                    or prev.o~=row.o or prev.x~=row.x or prev.c~=row.c or prev.t~=row.t
+                    or (d~=a and (not d or not a or d[1]~=a[1] or d[2]~=a[2] or d[3]~=a[3])) then
+                    same=false
+                end
                 k.items[i]=row
             end
-        end
+            if not same then self.layout=(self.layout or 0)+1 end
+            self.rows=k.items
+        else self.rows=nil end
         for _,e in ipairs(self.hits) do
             if scene.now-e.t<.98 then
                 k.shots=k.shots or {}
                 k.shots[#k.shots+1]=e.s
+            end
+        end
+        -- This bounded list survives both a lost launch and a burst of bullets.
+        -- It never repeats visual or player damage events.
+        for _,e in ipairs(self.impacts) do
+            if scene.now-e.t<4.5 then
+                k.impacts=k.impacts or {}
+                k.impacts[#k.impacts+1]=e.s
             end
         end
         return k
@@ -5670,8 +5796,8 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         local k=s.kit
         if not k then self:remove(p) p.moreItems=false return end
         p.items=p.items or {}
-        p.moreItems=false
         if not k.partial then
+            p.moreItems=false
             local list=k.items or {}
             local riding,mount=k.riding,k.mount
             if not k.items then
@@ -5740,15 +5866,20 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         if p.held and p.held.kind~=k.w then drop(p,"held") end
         if (k.w==1 or k.w==2) and not p.held then p.held=weapon(k.w) end
         if not p.serial or p.life~=k.life then
-            p.serial=k.seq
+            p.serial,p.joinSeq,p.blasts=k.seq,k.seq,{}
             p.life=k.life
         end
+        for n in pairs(p.blasts) do
+            if n<k.seq-128 then p.blasts[n]=nil p.joinSeq=math.max(p.joinSeq,n) end
+        end
+        for _,impact in ipairs(k.impacts or {}) do structures(impact,p) end
         for _,shot in ipairs(k.shots or {}) do
             if shot.n>p.serial then
                 p.serial=shot.n
                 local z=pos(shot.z)
+                local life=p.life
                 local function contact()
-                    if scene.peers[p.uid]~=p then return end
+                    if scene.peers[p.uid]~=p or p.life~=life then return end
                     apply(shot,p.uid)
                     if shot.k==2 and shot.s~="v" and shot.s~="p" then scene:blast(packHit(z,UP)) end
                 end
@@ -5959,7 +6090,7 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
                 self:clearItems()
             end}
         }
-        local heading=make("TextLabel",panel,{Text=tr("7.1    /    СНАРЯЖЕНИЕ И ОБЪЕКТЫ","7.1    /    EQUIPMENT AND PROPS"),Font=Enum.Font.GothamBold,
+        local heading=make("TextLabel",panel,{Text=tr("7.2    /    СНАРЯЖЕНИЕ И ОБЪЕКТЫ","7.2    /    EQUIPMENT AND PROPS"),Font=Enum.Font.GothamBold,
             TextColor3=mint,BackgroundTransparency=1,TextSize=12,Size=UDim2.new(1,0,0,24)})
         self.counters={}
         for i,v in ipairs(buttons) do
@@ -6160,7 +6291,7 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
             show()
             drop(self,"fallen")
             self.life=id()
-            self.hits={}
+            self.hits,self.impacts={},{}
         end
         if self.dead and root then
             hide(user.Character)

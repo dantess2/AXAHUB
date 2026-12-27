@@ -216,10 +216,33 @@ function api:SetInputInterceptor(f)self.key=function(k)return f({KeyCode=Enum.Ke
 if arg[1]=="glb" then api.Assets={LoadTCKModel=function()return io.open('TCK_Models.glb','rb'):read('*a'),'disk'end}end
 -- Simulate the restricted host, including the production garage adapter.
 local exchange=api.Garage.Exchange
+local function trackPeer(snap,uid)
+    for _,row in ipairs(snap.peers or {}) do
+        if row.uid~=uid and not row.same then
+            local k=row.state.kit
+            if k and k.partial then k.items=peerState.kit.items end
+            peerState=row.state
+        end
+    end
+end
 local function open(url)
     assert(url=="wss://axahub-garage-v4.moseevskihnikita0.workers.dev/v4/sync/live?room=123:"..game.JobId)
     local s={OnMessage=signal(),OnClose=signal()}
-    function s:Send(data)self.OnMessage:fire(exchange(nil,data))end
+    if pairSockets then
+        local uid=tostring(pairId)
+        pairSockets[uid]=function(packet)
+            trackPeer(packet,uid)
+            s.OnMessage:fire(http:JSONEncode(packet))
+        end
+    end
+    function s:Send(data)
+        if not pairSockets then self.OnMessage:fire(exchange(nil,data)) return end
+        local m=http:JSONDecode(data)
+        local outgoing=pairExchange(json(m))
+        if m.reuse then m.state.kit.items=own.kit.items end
+        own=m.state
+        for _,dest in ipairs(outgoing) do pairSockets[dest.id](dest.packet) end
+    end
     function s:Close()self.OnClose:fire()end
     return s
 end
@@ -228,18 +251,17 @@ local function post(url,method,headers,body)
     assert(method=="POST" and headers["Content-Type"]=="application/json")
     if pairExchange then
         local m=http:JSONDecode(body)
-        own=m.state
         local snap=pairExchange(json(m))
-        for _,row in ipairs(snap.peers) do
-            if row.uid~=m.uid and not row.same then peerState=row.state end
-        end
+        if m.reuse then m.state.kit.items=own.kit.items end
+        own=m.state
+        trackPeer(snap,m.uid)
         return http:JSONEncode(snap)
     end
     return exchange(nil,body)
 end
 api.Garage=nil
 if arg[2]~="offline" then
-    api.Garage=assert(loadfile("bridge.lua","t",_G))()(game,user,post,{},arg[2]=="ws" and open or nil)
+    api.Garage=assert(loadfile("bridge.lua","t",_G))()(game,user,post,{},(arg[2]=="ws" or pairSockets) and open or nil)
     assert(not api.Garage:Exchange(http:JSONEncode({sync=true,room="other",uid="1",state={},seq=1})))
 end
 local env={game={GetService=function(_,k)return game:GetService(k)end},workspace=workspace,os={clock=os.clock}}
@@ -733,6 +755,39 @@ do
     peerState=nil
     gear("remove")step(15)
     print("Remote door, delayed duplicate, damage masks, light vs full and partial snapshots OK")
+    root.CFrame=cf(0,3,0)
+    placeHouse()step(15)
+    local home=item("house")
+    local function block()
+        local f=home.f
+        return {f[1]+6,f[2]+.3,f[3]+15}
+    end
+    peerState={a=0,z=1,kit={life=321,seq=0,w=2}}
+    step(18)
+    local k=peerState.kit
+    k.seq=1
+    k.impacts={{n=1,k=2,z=block()}}
+    step(20)
+    local mask=item("house").c
+    assert(mask and mask:find("[1-9a-f]"),"near miss must damage a wall")
+    -- Same event number with altered coordinates cannot apply a second hit.
+    k.impacts[1].z[1]=home.f[1]-7
+    step(20)
+    assert(item("house").c==mask)
+    local gone=home.i
+    gear("remove")step(15)placeHouse()step(15)
+    home=item("house")
+    assert(home.i~=gone)
+    k.seq=2
+    k.impacts={{n=2,k=4,z=block(),u="1",j=gone,s="house"}}
+    step(20)
+    assert(not item("house").c and not own.kit.dead,"stale damage or player hit")
+    k.seq=3
+    k.impacts={{n=3,k=4,z=block(),u="1",j=home.i,s="house"}}
+    step(20)
+    assert(item("house").c and not own.kit.dead)
+    peerState=nil gear("remove")step(15)
+    print("Splash, duplicate suppression, replacement ID and delayed drone structure-only recovery OK")
 end
 do
     root.CFrame=cf(0,3,0)

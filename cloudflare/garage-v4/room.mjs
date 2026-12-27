@@ -94,6 +94,23 @@ function cleanKit(k){
       item.shots.push(shot);
     }
   }
+  // Impact confirmations cannot designate an avatar or change health.
+  if(k.impacts!==undefined){
+    if(!Array.isArray(k.impacts)||k.impacts.length>6)return null;
+    item.impacts=[];
+    const seen=new Set();
+    for(const s of k.impacts){
+      if(!int(s?.n,1,k.seq)||seen.has(s.n)||![2,4].includes(s.k)||!tuple(s.z,3))return null;
+      const impact={n:s.n,k:s.k,z:s.z};
+      if(s.k===4&&s.light===true)impact.light=true;
+      if(s.s!==undefined){
+        if(!["house","net"].includes(s.s)||!uid(s.u)||!int(s.j))return null;
+        Object.assign(impact,{s:s.s,u:s.u,j:s.j});
+      }
+      seen.add(s.n);
+      item.impacts.push(impact);
+    }
+  }
   return item;
 }
 
@@ -190,6 +207,52 @@ function valid(m) {
 function close(ws,code=1000){try{ws?.close(code,"end")}catch{}}
 function send(ws,data){try{ws.send(data)}catch{close(ws,4004)}}
 
+// Only accumulate damage on the same physical structure. A replacement has a new ID.
+function keepDamage(before,kit){
+  if(!before?.items || !kit?.items)return;
+  const items=new Map(before.items.map(o=>[o.i,o]));
+  for(const o of kit.items){
+    const was=items.get(o.i);
+    if(!was?.c||was.k!==o.k||was.alt!==o.alt||o.f.some((v,i)=>v!==was.f[i]))continue;
+    if(!o.c)o.c=was.c;
+    else if(o.c!==was.c&&o.c.length===was.c.length){
+      o.c=o.c.replace(/./g,(v,i)=>(parseInt(v,16)|parseInt(was.c[i],16)).toString(16));
+    }
+  }
+}
+// 7.1 dropped RPGs after 980 ms. Retain only structure shots, without
+// extending the lifetime of player hits, drone splash or door commands.
+function bufferRockets(old,k,now){
+  if(!k)return;
+  const same=old?.state.kit?.life===k.life;
+  const recent=same ? (old.rockets||[]).filter(r=>now-r.at<4500) : [];
+  for(const shot of k.shots||[]){
+    if(shot.k===2 && (shot.s==="house" || shot.s==="net" || !shot.s)
+      && (!same || shot.n>old.state.kit.seq))recent.push({shot,at:now});
+  }
+  return recent.slice(-4);
+}
+function ownDamage(row){
+  const s=row.state;
+  row.state={};
+  for(const k of ["v","p"])if(s[k]?.h)row.state[k]=s[k];
+  const damaged=s.fleet?.filter(r=>r.h);
+  if(damaged?.length)row.state.fleet=damaged;
+}
+function compact(row,rev){
+  if(!row.rev||!rev)return;
+  if(row.rev===rev){delete row.state;row.same=true;return}
+  // A known object revision permits a motion-only row. Full joins, damage,
+  // additions, removals and changed attachments always use a complete layout.
+  if(typeof rev!=="string"||!rev.includes(".")||rev.split(".")[0]!==row.rev.split(".")[0])return;
+  const s=row.state;
+  if(s.fleet || s.kit?.items)row.patch=true;
+  if(s.fleet){delete s.fleet;s.partial=true}
+  if(s.kit?.items){
+    s.kit={...s.kit,partial:true};
+    delete s.kit.items;
+  }
+}
 export class Garage extends DurableObject {
   constructor(ctx,env) {
     super(ctx,env);
@@ -201,11 +264,11 @@ export class Garage extends DurableObject {
     }
   }
   save(p) {
-    const {ws,...row}=p;
+    const {ws,rockets,known,...row}=p;
     if(ws){
       // Shots expire in under a second; never replay a burst after hibernation.
       const state={...row.state};
-      if(state.kit){state.kit={...state.kit};delete state.kit.shots}
+      if(state.kit){state.kit={...state.kit};delete state.kit.shots;delete state.kit.impacts}
       const saved={...row,state};
       if(JSON.stringify(saved).length>1830&&state.fleet){
         delete state.fleet;
@@ -235,15 +298,12 @@ export class Garage extends DurableObject {
     if(!m.sync)return snap;
     for(const row of snap.peers){
       if(row.uid===m.uid){
-        // The sender already has its own scene. Only echo confirmed damage.
-        const s=row.state;
-        row.state={};
-        for(const k of ["v","p"])if(s[k]?.h)row.state[k]=s[k];
-        const damaged=s.fleet?.filter(r=>r.h);
-        if(damaged?.length)row.state.fleet=damaged;
-      }else if(row.rev && m.known?.[row.uid]===row.rev){
-        delete row.state;
-        row.same=true;
+        ownDamage(row);
+        if(m.delta)row.cache=this.peers.get(row.uid).cache||0;
+      }
+      else {
+        const rev=m.known?.[row.uid];
+        if(m.delta===true||rev===row.rev)compact(row,rev);
       }
     }
     return snap;
@@ -256,13 +316,23 @@ export class Garage extends DurableObject {
       if(state.kit && now-p.at>1200){
         state.kit={...state.kit};delete state.kit.shots;
       }
+      if(p.rockets?.length && state.kit){
+        const shots=[...(state.kit.shots||[])];
+        for(const {shot,at} of p.rockets){
+          if(now-at<4500 && !shots.some(s=>s.n===shot.n) && shots.length<6)shots.push(shot);
+        }
+        state.kit={...state.kit,shots:shots.sort((a,b)=>a.n-b.n)};
+      }
+      if(state.kit?.impacts && now-p.at>4500){
+        state.kit={...state.kit};delete state.kit.impacts;
+      }
       peers.push({uid:p.uid,state,rev:p.rev,age:Math.max(0,now-p.at)});
     }
     return {v:4,full,peers};
   }
   notify(snap,except) {
-    const body=JSON.stringify(snap);
-    for(const p of this.peers.values())if(p.ws&&p.ws!==except)send(p.ws,body);
+    let body;
+    for(const p of this.peers.values())if(p.ws&&p.ws!==except)send(p.ws,body??=JSON.stringify(snap));
   }
   update(m,ws,now) {
     this.sweep(now);
@@ -280,9 +350,19 @@ export class Garage extends DurableObject {
       return 200;
     }
     if(!old && this.peers.size>=CAP)return 429;
-    if(old && old.ws===ws && now-old.at<(ws?45:145))return 202;
-    if(old?.ws && old.ws!==ws)close(old.ws,4002);
+    if(old && old.ws===ws && now-old.at<(ws?45:m.sync?95:145))return 202;
     const state=clean(m.state);
+    // Reuse is a reference into this sender's own acknowledged session only.
+    // Ask for a full retry after eviction or a missing hibernation attachment.
+    if(m.sync && m.reuse===true){
+      if(!int(m.cache)||old?.cache!==m.cache||!old.state.kit?.items||!state.kit||
+          state.kit.items||state.kit.mount||state.kit.riding){
+        if(ws)send(ws,JSON.stringify({v:4,full:false,refresh:true,peers:[]}));
+        return 428;
+      }
+      state.kit.items=old.state.kit.items;
+    }
+    if(old?.ws && old.ws!==ws)close(old.ws,4002);
     // Keep an accepted hit until the owner actually replaces that vehicle.
     for(const [k,next] of [["v",state.v],["p",state.p],
       ...(state.fleet||[]).filter(r=>r.k<=2).map(r=>[r.k===1?"v":"p",r])]){
@@ -299,7 +379,26 @@ export class Garage extends DurableObject {
       lastEvent:e?.i??old?.lastEvent??0,eventAt:fresh?now:old?.eventAt??0};
     if(m.sync){
       row.sync=true;
-      row.rev=old?.rev && JSON.stringify(old.state)===JSON.stringify(state) ? old.rev : crypto.randomUUID();
+      row.delta=m.delta===true;
+      if(row.delta && state.kit?.items && int(m.cache))row.cache=m.cache;
+      if(ws && row.delta && m.known && typeof m.known==="object"){
+        row.known={};
+        for(const id of this.peers.keys()){
+          const rev=m.known[id];
+          if(typeof rev==="string"&&rev.length<=56)row.known[id]=rev;
+        }
+      }
+      if(!m.reuse)keepDamage(old?.state.kit,state.kit);
+      row.rockets=bufferRockets(old,state.kit,now);
+      const prior=old?.state;
+      const prev=prior?.kit,k=state.kit;
+      const stable=old?.rev?.includes(".") && !prior.partial && !prev?.partial &&
+        prev?.riding===k?.riding && prev?.mount===k?.mount &&
+        (prev?.items===k?.items || JSON.stringify(prev?.items)===JSON.stringify(k?.items)) &&
+        JSON.stringify(prior.fleet)===JSON.stringify(state.fleet);
+      const layout=stable?old.rev.split(".")[0]:crypto.randomUUID();
+      const motion=s=>JSON.stringify({...s,fleet:undefined,kit:s.kit&&{...s.kit,items:undefined}});
+      row.rev=stable && motion(prior)===motion(state)?old.rev:layout+"."+m.seq;
     }
     const changed=[row];
     if(fresh && e.to && e.to!==m.uid){
@@ -322,12 +421,45 @@ export class Garage extends DurableObject {
     }
     this.save(row);
     const join=ws && old?.ws!==ws;
-    if(join)send(ws,JSON.stringify(this.snapshot(now)));
-    this.notify(this.snapshot(now,changed,false),join?ws:null);
+    if(!m.sync){
+      if(join)send(ws,JSON.stringify(this.snapshot(now)));
+      this.notify(this.snapshot(now,changed,false),join?ws:null);
+      return 200;
+    }
+    // A socket is ordered, but a newly joined receiver may not yet have seen
+    // this sender. Only compress after the receiver has acknowledged the base.
+    let full,patch,unchanged;
+    for(const p of this.peers.values()){
+      if(!p.ws)continue;
+      if(p===row){
+        const ack=join?this.snapshot(now):this.snapshot(now,changed,false);
+        const self=ack.peers.find(r=>r.uid===m.uid);
+        ownDamage(self);
+        if(row.delta)self.cache=row.cache||0;
+        send(ws,JSON.stringify(ack));
+      }else if(p.delta && p.known?.[row.uid]===row.rev){
+        if(!unchanged){
+          const snap=this.snapshot(now,changed,false);
+          compact(snap.peers[0],row.rev);
+          unchanged=JSON.stringify(snap);
+        }
+        send(p.ws,unchanged);
+      }else if(p.delta && p.known?.[row.uid]?.includes(".") &&
+          p.known[row.uid].split(".")[0]===row.rev.split(".")[0]){
+        if(!patch){
+          const snap=this.snapshot(now,changed,false);
+          compact(snap.peers[0],p.known[row.uid]);
+          patch=JSON.stringify(snap);
+        }
+        send(p.ws,patch);
+      }else{
+        send(p.ws,full??=JSON.stringify(this.snapshot(now,changed,false)));
+      }
+    }
     return 200;
   }
   async fetch(req){
-    if(new URL(req.url).pathname==="/health")return json({protocol:4,room:"ready",limit:CAP,equipment:7,sync:71});
+    if(new URL(req.url).pathname==="/health")return json({protocol:4,room:"ready",limit:CAP,equipment:7,sync:71,build:72});
     if(req.headers.get("Upgrade")?.toLowerCase()==="websocket"){
       this.sweep(Date.now());
       if(this.host.getWebSockets().length>=CAP+4)return fail("busy",429);
@@ -345,6 +477,7 @@ export class Garage extends DurableObject {
       return json(this.snapshot(now));
     }
     const status=this.update(m,null,Date.now());
+    if(status===428)return json({v:4,full:false,refresh:true,peers:[]});
     if(status>=400)return fail(status===409?"occupied":"busy",status);
     return json(this.poll(m,Date.now()));
   }
@@ -354,6 +487,7 @@ export class Garage extends DurableObject {
     const prev=ws.deserializeAttachment();
     if(!valid(m)||!!prev?.sync!==(m.sync===true)||(prev?.room&&m.room!==prev.room)||(prev?.uid&&(m.uid!==prev.uid||m.sid!==prev.sid)))return close(ws,4003);
     const status=this.update(m,ws,Date.now());
+    if(status===428)return;
     if(status>=400||m.leave)close(ws,status===409?4009:status===429?4029:1000);
   }
   webSocketClose(ws){
@@ -385,11 +519,11 @@ h1{font-size:clamp(23px,6vw,36px);line-height:1.16}p{color:#bccbd8}
 ol{list-style:none;padding:0;margin:32px 0}li{display:flex;justify-content:space-between;gap:14px;padding:14px 0;border-bottom:1px solid #344450}
 b{color:#67ebc8}button{background:#67ebc8;color:#101820;border:0;border-radius:10px;padding:14px 19px;font:inherit;font-weight:650;cursor:pointer}
 button:disabled{opacity:.55} #status{min-height:3em}</style>
-<main><small>AXAHUB / GARAGE 7.1</small><h1>Проверка синхронизации</h1>
+<main><small>AXAHUB / GARAGE 7.2</small><h1>Проверка синхронизации</h1>
 <p>Два тестовых игрока подключатся в отдельную комнату Cloudflare. Проверка не затрагивает игровые серверы Roblox.</p>
 <ol><li>Первое подключение<b>—</b></li><li>Бусик у второго игрока<b>—</b></li>
 <li>Общий урон от FPV<b>—</b></li><li>Второе попадание в бусик<b>—</b></li>
-<li>Экипировка, стрельба и постройки<b>—</b></li><li>Обломки при позднем входе по HTTP<b>—</b></li><li>60 объектов и дверь дома<b>—</b></li><li>Передача 60 объектов из HTTP в WebSocket<b>—</b></li><li>Обмен без повтора построек<b>—</b></li><li>Отдельная комната для старых версий<b>—</b></li><li>Выход из комнаты<b>—</b></li></ol>
+<li>Экипировка, стрельба и постройки<b>—</b></li><li>Обломки при позднем входе по HTTP<b>—</b></li><li>60 объектов и дверь дома<b>—</b></li><li>Передача 60 объектов из HTTP в WebSocket<b>—</b></li><li>Обмен без повтора построек<b>—</b></li><li>Отдельная комната для старых версий<b>—</b></li><li>Движение без повторной загрузки объектов<b>—</b></li><li>Сохранение попадания после паузы<b>—</b></li><li>Сохранение разрушенных секций<b>—</b></li><li>Выход из комнаты<b>—</b></li></ol>
 <button>Запустить проверку</button><p id="status" role="status"></p></main>
 <script>
 const button=document.querySelector("button"), marks=document.querySelectorAll("b"), statusLine=document.getElementById("status");
@@ -459,9 +593,32 @@ button.onclick=async()=>{
     const legacy=await fetch("/v4/state",{method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify({uid:"1",sid:ids[1],room,seq:1,leave:true})});
     if(!legacy.ok||(await legacy.json()).peers.length||!b.rows[1])throw Error("Изоляция комнат");
-    ok(9);await post(msg(3,5));b.close();
-    await wait(()=>!a.rows[2] && !a.rows[3]);ok(10);
-    statusLine.textContent="Все 11 проверок прошли. Соединения WebSocket и HTTP работают в этом браузере.";
+    ok(9);
+    const shot={n:1,k:2,a:[0,1,6],z:[0,1,3],s:"house",u:"3",j:1};
+    const packet=(seq,kit,extra={})=>JSON.stringify({...JSON.parse(msg(2,seq,{a:0,z:1,
+      v:{i:200,f:[seq,1,3,0,0,0],t:[0,0,0]},kit:{life:55,w:2,seq:1,...kit}})),delta:true,cache:1,...extra});
+    b.send(packet(7,{items,shots:[shot]}));
+    await wait(()=>a.rows[2]?.kit?.shots?.[0]?.j===1);
+    const sample=await post(msg(3,5,{a:0,z:1}));
+    const base=sample.peers.find(p=>p.uid==="2").rev;
+    await pause(180);
+    b.send(packet(8,{},{reuse:true}));
+    await wait(()=>a.rows[2]?.v?.f[0]===8);
+    await pause(1320);
+    const recovery=await post(JSON.stringify({...JSON.parse(msg(3,6,{a:0,z:1})),delta:true,known:{2:base}}));
+    const k=recovery.peers.find(p=>p.uid==="2").state.kit;
+    if(!k.partial||k.items)throw Error("Повтор списка объектов");
+    ok(10);
+    if(k.shots?.[0]?.j!==1)throw Error("Потеря попадания");
+    ok(11);
+    const repaired=structuredClone(items);
+    repaired[0].c="0".repeat(170);
+    b.send(packet(9,{items:repaired},{cache:2}));
+    await wait(()=>a.rows[2]?.v?.f[0]===9);
+    if(a.rows[2].kit.items[0].c!==items[0].c)throw Error("Потеря разрушений");
+    ok(12);await post(msg(3,7));b.close();
+    await wait(()=>!a.rows[2] && !a.rows[3]);ok(13);
+    statusLine.textContent="Все 14 проверок прошли. Соединения WebSocket и HTTP работают в этом браузере.";
   }catch(e){statusLine.textContent="Проверка не завершена. "+e.message}
   finally{for(const s of sockets)s.close();button.disabled=false}
 };
@@ -489,7 +646,7 @@ export default {
       if(!req.headers.get("content-type")?.toLowerCase().startsWith("application/json"))return fail("json",415);
       const m=await read(req,LIMIT*CAP+128);
       if(!room(m?.room)||!Array.isArray(m.rows)||!int(m.rows.length,1,CAP))return fail("invalid");
-      const rows=m.rows.filter(r=>accepts(r)&&JSON.stringify(r).length<=LIMIT);
+      const rows=m.rows.filter(r=>!r?.reuse&&accepts(r)&&JSON.stringify(r).length<=LIMIT);
       if(!rows.length)return fail("invalid");
       return channel(m.room).fetch("https://room/batch",{method:"POST",body:JSON.stringify(rows)});
     }

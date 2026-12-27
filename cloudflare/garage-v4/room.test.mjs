@@ -305,3 +305,101 @@ test("7.1 experience relay drops rows without consent",async()=>{
     headers:{"content-type":"application/json"},body:JSON.stringify({room:"1:"+"e".repeat(32),rows})}),env);
   assert.deepEqual((await result.json()).peers.map(p=>p.uid),["2"]);
 });
+const synced=(id,state,seq=1,options={})=>({...msg(id,state,seq),sync:true,delta:true,...options});
+const village=()=>({...van(),kit:{w:0,life:5,seq:0,items:[
+  ...items(),...Array.from({length:10},(_,i)=>({k:"crate",i:70+i,x:true,f:frame}))]}});
+test("7.2 cached uploads, 60 static objects plus movement, full late join, removal, cache miss",()=>{
+  const g=new Garage({getWebSockets:()=>[]});
+  const base=village(), own={uid:"1",sync:true,delta:true};
+  const get=(known,delta=true)=>g.poll({uid:"2",sync:true,known,delta},now).peers[0];
+  let now=1000;
+  g.update(synced("1",base,1,{cache:1}),null,now);
+  assert.equal(g.poll(own,now).peers[0].cache,1);
+  const known={1:get().rev};
+  let large=0,compact=0;
+  for(let i=2;i<=101;++i){
+    now+=125;
+    const packet=structuredClone(base);
+    packet.v.f[0]=i;
+    const small=structuredClone(packet);
+    delete small.kit.items;
+    const m=synced("1",small,i,{cache:1,reuse:true});
+    assert.equal(g.update(m,null,now),200);
+    const full=get(known,false),delta=get(known);
+    assert.equal(delta.state.v.f[0],i);
+    assert.equal(delta.state.kit.partial,true);
+    assert.ok(!delta.state.kit.items);
+    assert.equal(full.state.kit.items.length,60);
+    known[1]=delta.rev;
+    const bytes=o=>Buffer.byteLength(JSON.stringify(o));
+    large+=bytes(full)+bytes(synced("1",packet,i));
+    compact+=bytes(delta)+bytes(m);
+  }
+  console.log("100 vehicle updates, 60 props, upload + peer row in bytes",large,compact);
+  assert.ok(compact<large*.15);
+  assert.equal(get().state.kit.items.length,60);
+  assert.equal(get(known).same,true);
+  const miss=synced("1",{...van(),kit:{life:5,w:0,seq:1}},102,{cache:9,reuse:true});
+  assert.equal(g.update(miss,null,now+=125),428);
+  assert.equal(get().state.kit.items.length,60);
+  assert.equal(g.update({...miss,uid:"3",cache:1},null,now),428);
+  base.kit.items.pop();
+  g.update(synced("1",base,103,{cache:2}),null,now+=125);
+  assert.equal(get(known).state.kit.items.length,59);
+  g.update(synced("1",van(),104),null,now+=125);
+  assert.ok(!get(known).state.kit);
+});
+test("7.2 WS receiver acknowledges the base, ongoing motion, hibernation and resync",()=>{
+  const a=ws(),b=ws(),host={getWebSockets:()=>[a,b]};
+  let g=new Garage(host);
+  const base=village();
+  g.update(synced("1",base,1,{cache:7}),a,1000);
+  assert.equal(a.sent.peers[0].cache,7);
+  assert.deepEqual(a.sent.peers[0].state,{});
+  g.update(synced("2",van()),b,1010);
+  const known={1:b.sent.peers[0].rev};
+  assert.equal(b.sent.peers[0].state.kit.items.length,60);
+  g.update(synced("2",van(),2,{known}),b,1100);
+  const moving=structuredClone(base);
+  moving.v.f[1]=2;
+  delete moving.kit.items;
+  const next=synced("1",moving,2,{cache:7,reuse:true});
+  g.update(next,a,1150);
+  assert.equal(b.sent.peers[0].state.kit.partial,true);
+  assert.equal(b.sent.peers[0].state.v.f[1],2);
+  assert.ok(!b.sent.peers[0].state.kit.items);
+  g=new Garage(host);
+  assert.equal(g.update({...next,seq:3},a,1260),428);
+  assert.equal(a.sent.refresh,true);
+  g.update(synced("1",base,4,{cache:7}),a,1350);
+  assert.equal(b.sent.peers[0].state.kit.items.length,60);
+});
+test("7.2 structural cuts accumulate by ID and reset on replacement",()=>{
+  const g=new Garage({getWebSockets:()=>[]});
+  const put=(seq,c,i=1)=>{
+    const kit={life:5,seq,w:1,items:[{i,k:"house",f:frame,c}]};
+    g.update(synced("1",{...van(),kit},seq),null,seq*200);
+    return g.peers.get("1").state.kit.items[0].c;
+  };
+  assert.equal(put(1,"a1"),"a1");
+  assert.equal(put(2,"4b"),"eb");
+  assert.equal(put(3),"eb");
+  assert.equal(put(4,"00",9),"00");
+});
+test("7.2 old-client RPG is recoverable, expires once and never extends user damage",()=>{
+  const g=new Garage({getWebSockets:()=>[]});
+  const rocket={n:1,k:2,a:[0,1,1],z:[1,1,1],s:"net",u:"2",j:11};
+  const kit={life:5,seq:2,w:2,shots:[rocket,{...rocket,n:2,s:"user"}]};
+  const poll=t=>g.snapshot(t).peers[0].state.kit.shots;
+  g.update(synced("1",{...van(),kit}),null,1000);
+  g.update(synced("1",{...van(),kit},2),null,1800);
+  delete kit.shots;
+  g.update(synced("1",{...van(),kit},3),null,2200);
+  assert.deepEqual(poll(5000),[rocket]);
+  assert.equal(poll(5510)?.length||0,0);
+  const valid={n:2,k:4,z:[1,2,3],s:"house",u:"2",j:7};
+  for(const invalid of [{...valid,s:"user"},{...valid,k:1},{...valid,n:4},{...valid,z:[1]}])
+    assert.equal(clean({...van(),kit:{...kit,impacts:[invalid]}}),null);
+  assert.equal(clean({...van(),kit:{...kit,impacts:[valid,valid]}}),null);
+  assert.deepEqual(clean({...van(),kit:{...kit,impacts:[valid]}}).kit.impacts,[valid]);
+});

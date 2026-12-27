@@ -39,7 +39,8 @@ def run():
         (tmp / "syntax.lua").write_text('assert(loadfile("relay.lua"))', encoding="utf-8")
         subprocess.run([engine, "syntax.lua"], cwd=tmp, check=True)
         if node := shutil.which("node"):
-            subprocess.run([node, str(here / "pair.mjs"), engine], cwd=tmp, check=True)
+            for scenario in ("normal", "upstream", "downstream", "ws"):
+                subprocess.run([node, str(here / "pair.mjs"), engine, scenario], cwd=tmp, check=True)
         for assets, link in [("builtin", "offline"), ("builtin", "http"), ("glb", "ws")]:
             print(assets, link, flush=True)
             command = [engine, str(here / "simulation.lua"), assets, link]
