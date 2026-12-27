@@ -1,7 +1,9 @@
--- busikTSK / Garage 2.0  •  AXAHUB API 9
+-- busikTSK / Garage 3.0  •  AXAHUB API 9
 -- Выбери транспорт, нажми «Сесть». E — выход / посадка рядом с транспортом.
 -- Самолёт: W/S — тяга и тормоз, A/D — курс, Space/Ctrl — вверх и вниз.
 -- E в воздухе — автопосадка с выходом. Повторное E отменяет посадку.
+-- Герань: F рядом с установкой → R. WASD, Пробел/Ctrl, ПКМ. C — вид, V — помехи, X — выход.
+-- Форма и полёт Герани локальные. Вещи остаются у игрока.
 -- Локальная графика. Для полёта нужны разрешённые игрой перемещения персонажа.
 -- GLB 3837551058b5898614f194c9416fe342002f2112. При отсутствии сети и кэша
 -- используется встроенная геометрия фургона. Биплан работает автономно.
@@ -1562,6 +1564,252 @@ local function height(hum,root,char)
 end
 
 
+-- Cosmetic pieces never take part in simulation or world queries.
+local mint,navy,muted=rgb(95,235,198),rgb(13,22,32),rgb(163,188,207)
+local function piece(parent,name,c,at,size,mat,shape)
+    local p=Instance.new(shape=="wedge" and "WedgePart" or "Part")
+    p.Name=name
+    if shape and shape~="wedge" then p.Shape=shape end
+    p.Anchored=true
+    p.CanCollide=false
+    p.CanTouch=false
+    p.CanQuery=false
+    p.CastShadow=math.min(size.X,size.Y,size.Z)>.07
+    p.Size=size
+    p.CFrame=at
+    p.Color=c
+    p.Material=mat or smooth
+    p.TopSurface=Enum.SurfaceType.Smooth
+    p.BottomSurface=Enum.SurfaceType.Smooth
+    p.Parent=parent
+    return p
+end
+local function rod(parent,name,c,a,b,w,h)
+    return piece(parent,name,c,CFrame.lookAt((a+b)*.5,b),V(w,h,(a-b).Magnitude),metal)
+end
+local launchMount=CF(0,2.38,0)*A(.21,0,0)
+local function dronePose(rig,frame,spin)
+    rig.body:PivotTo(frame)
+    rig.prop:PivotTo(frame*CF(0,0,2.57)*A(0,0,spin))
+end
+local function geran(container)
+    local rack=make("Model",container,{Name="Launcher"})
+    local body=make("Model",container,{Name="Geran"})
+    local prop=make("Model",container,{Name="Pusher"})
+    local rig={root=container,rack=rack,body=body,prop=prop,lamps={},scale=1}
+    local olive,sand,slate=rgb(76,88,69),rgb(210,205,177),rgb(61,74,79)
+    local trim=rgb(239,146,49)
+    local cyl=Enum.PartType.Cylinder
+    for _,q in ipairs(sides) do
+        local x=q*.84
+        piece(rack,"Skid",olive,CF(x,.26,0),V(.23,.24,5.65),metal)
+        for _,z in ipairs({-2.22,2.22}) do
+            piece(rack,"Foot",rubber,CF(x,.085,z),V(.64,.17,.72))
+            piece(rack,"Anchor",steel,CF(x,.355,z),V(.35,.14,.53),metal)
+            piece(rack,"Crossbar",olive,CF(0,.255,z+q*.17),V(2.42,.19,.16),metal)
+            local top=(launchMount*CF(x,-.45,z)).Position
+            rod(rack,"Brace",slate,V(x,.32,z*.55),top,.135,.14)
+            rod(rack,"Strut",olive,V(x,.32,z),top,.17,.15)
+            piece(rack,"Pin",rim,CF(top),V(.3,.18,.18),metal,cyl)
+        end
+        piece(rack,"Rail",slate,launchMount*CF(x,-.38,0),V(.18,.22,5.78),metal)
+        piece(rack,"Track",chrome,launchMount*CF(x,-.255,0),V(.115,.045,5.7),metal)
+        for i=0,3 do
+            piece(rack,"Warning",trim,launchMount*CF(x+q*.095,-.38,2.12+i*.19)*A(-.4,0,0),V(.02,.23,.09))
+        end
+        for _,z in ipairs({-1.6,1.42}) do
+            piece(rack,"Saddle",olive,launchMount*CF(q*.52,-.4,z),V(.65,.135,.24),metal)
+        end
+    end
+    piece(rack,"Case",olive,CF(0,.67,2.21),V(1.33,.68,.78),metal)
+    piece(rack,"Console",black,CF(0,.73,2.63),V(1.21,.43,.09))
+    rig.led=piece(rack,"Status",mint,CF(-.27,.73,2.688),V(.48,.2,.04),neon)
+    for i=1,3 do piece(rack,"Key",i==3 and trim or rim,CF(i*.15,.73,2.69),V(.09,.12,.05)) end
+    rack.WorldPivot=CFrame.identity
+
+    local function spindle(name,c,z,len,d,mat)
+        return piece(body,name,c,CF(0,0,z)*A(0,pi/2,0),V(len,d,d),mat,cyl)
+    end
+    spindle("Fuselage",sand,-.22,4.62,.76)
+    piece(body,"Fairing",sand,CF(0,0,-2.46),V(.755,.755,1.22),smooth,Enum.PartType.Ball)
+    spindle("Nose band",trim,-2.36,.097,.78)
+    spindle("Optic",black,-3,.12,.29,metal)
+    spindle("Lens",sky,-3.067,.03,.203,metal).Reflectance=.35
+    for _,z in ipairs({-1.68,.64,1.86}) do spindle("Seam",rim,z,.03,.772,metal) end
+    spindle("Collar",trim,2.07,.26,.81,metal)
+    spindle("Motor",black,2.32,.37,.45,metal)
+    for j=0,3 do spindle("Fin",steel,2.21+j*.072,.03,.53,metal) end
+    for _,q in ipairs(sides) do
+        -- A tapered wing with its full chord at the centreline.
+        piece(body,"Delta",sand,CF(q*1.83,0,-.31)*A(0,0,-q*pi/2),V(.155,3.54,4.06),smooth,"wedge")
+        piece(body,"Elevon",sand,CF(q*1.89,0,1.87),V(3.42,.14,.28))
+        piece(body,"Hinge",slate,CF(q*1.92,.074,1.726),V(3.31,.026,.043))
+        rod(body,"Leading edge",olive,V(q*.19,0,-2.22),V(q*3.59,0,1.73),.081,.165)
+        rod(body,"Stripe",slate,V(q*.52,.083,-1.23),V(q*2.83,.083,1.46),.13,.02)
+        piece(body,"Band",trim,CF(q*2.85,0,1.87),V(.29,.156,.286))
+        piece(body,"Winglet",olive,CF(q*3.52,.23,1.58)*A(0,0,-q*.1),V(.11,1.3,1.02),metal,"wedge")
+        piece(body,"Tip",trim,CF(q*3.55,.37,2.04)*A(0,0,-q*.1),V(.14,1.02,.105))
+        piece(body,"Vent",slate,CF(q*.385,0,1.66),V(.07,.24,.55),metal)
+        for j=1,4 do
+            piece(body,"Slot",black,CF(q*.425,0,1.3+.14*j)*A(.23,0,0),V(.025,.19,.05))
+        end
+        piece(prop,"Blade",black,CF(0,q*.45,0)*A(0,.32,0),V(.14,.81,.065),metal)
+        piece(prop,"Tip",trim,CF(0,q*.815,0)*A(0,.32,0),V(.15,.081,.069))
+    end
+    piece(prop,"Spinner",steel,A(0,pi/2,0),V(.22,.255,.255),metal,cyl)
+    body.WorldPivot=CFrame.identity
+    prop.WorldPivot=CFrame.identity
+    dronePose(rig,launchMount,.45)
+    return rig
+end
+
+-- Brake lights illuminate the road. Wingtip vortices only appear at speed.
+local function accents(rig)
+    for _,lamp in ipairs(rig.lamps) do
+        local p=lamp.p
+        if p.Name=="Stop" or p.Name=="Backup" then
+            lamp.light=make("PointLight",p,{Color=lamp.on,Range=5*rig.scale,
+                Brightness=p.Name=="Stop" and 1.15 or .72,Enabled=false,Shadows=false})
+        elseif p.Name=="Wing light" then
+            rig.trails=rig.trails or {}
+            local a=make("Attachment",p,{Position=V(0,.055,0)*rig.scale})
+            local b=make("Attachment",p,{Position=V(0,-.055,0)*rig.scale})
+            table.insert(rig.trails,make("Trail",p,{Attachment0=a,Attachment1=b,
+                Color=ColorSequence.new(ink),Transparency=NumberSequence.new(.59,1),
+                Lifetime=.38,MinLength=.08,FaceCamera=true,Enabled=false}))
+        end
+    end
+end
+local function vortices(rig,on)
+    if rig.trails and rig.vortex~=on then
+        rig.vortex=on
+        for _,trail in ipairs(rig.trails) do trail.Enabled=on end
+    end
+end
+
+
+-- An independent R6/R15 costume follows the animated limbs. Nothing is reparented
+-- from the character or backpack, including layered clothing and newly worn gear.
+local uniformParts={
+    Head="head",Torso="chest",UpperTorso="chest",LowerTorso="belt",
+    ["Left Arm"]="arm",["Right Arm"]="arm",["Left Leg"]="leg",["Right Leg"]="leg",
+    LeftUpperArm="sleeve",RightUpperArm="sleeve",LeftLowerArm="forearm",RightLowerArm="forearm",
+    LeftHand="glove",RightHand="glove",LeftUpperLeg="thigh",RightUpperLeg="thigh",
+    LeftLowerLeg="shin",RightLowerLeg="shin",LeftFoot="boot",RightFoot="boot"
+}
+local function dressPart(parent,limb,kind)
+    local group=make("Model",parent,{Name=limb.Name})
+    local moss,khaki,od,web=rgb(107,114,80),rgb(157,148,106),rgb(69,78,56),rgb(92,89,61)
+    local fabric,leather=material.Fabric,rgb(55,51,43)
+    local size=limb.Size
+    local w,h,d=size.X,size.Y,size.Z
+    if kind=="head" then w,h,d=1.13*h,h,1.08*h end
+    local function pad(name,c,x,y,z,sx,sy,sz,m)
+        return piece(group,name,c,CF(w*x,h*y,d*z),V(w*sx,h*sy,d*sz),m or fabric)
+    end
+    if kind=="head" then
+        pad("Balaclava",dark,0,0,0,.93,1,.92)
+        pad("Mask",od,0,-.22,-.405,.89,.41,.27)
+        pad("Goggles",black,0,.073,-.466,1.01,.31,.16,smooth)
+        pad("Lens",sky,0,.079,-.55,.91,.204,.044,smooth).Reflectance=.34
+        pad("Helmet",moss,0,.43,0,1.16,.45,1.16)
+        pad("Crown",moss,0,.68,0,.93,.12,.92)
+        pad("Band",od,0,.37,0,1.18,.093,1.18)
+        pad("Mount",black,0,.488,-.61,.26,.23,.073,metal)
+        for _,q in ipairs(sides) do
+            pad("Headset",web,q*.516,.016,0,.16,.47,.38)
+            pad("Rail",leather,q*.585,.4,.01,.067,.117,.69)
+        end
+    elseif kind=="chest" then
+        pad("Tunic",moss,0,0,0,1,1,1)
+        pad("Vest",web,0,-.032,-.061,.92,.89,1.12)
+        pad("Pack",od,0,-.014,.628,.76,.82,.39)
+        pad("Pack flap",khaki,0,.173,.842,.72,.127,.067)
+        for _,q in ipairs(sides) do
+            pad("Strap",od,q*.321,.29,-.05,.14,.49,1.25)
+            pad("Buckle",leather,q*.32,.24,-.702,.106,.08,.08,metal)
+        end
+        for i=-1,1 do
+            pad("Pouch",moss,i*.26,-.175,-.673,.236,.319,.197)
+            pad("Flap",khaki,i*.26,-.094,-.778,.232,.085,.044)
+        end
+        pad("Patch",od,0,.205,-.639,.377,.188,.052)
+        pad("UA blue",blue,0,.235,-.672,.259,.056,.025)
+        pad("UA yellow",gold,0,.179,-.672,.259,.056,.025)
+        pad("Belt",leather,0,-.445,0,1.025,.112,1.128)
+    elseif kind=="belt" or kind=="glove" or kind=="boot" then
+        pad(kind,leather,0,0,0,1.024,1.02,1.075)
+        if kind=="belt" then pad("Buckle",steel,0,0,-.555,.194,.48,.12,metal) end
+    else
+        local sign=limb.Name:sub(1,1)=="L" and -1 or 1
+        pad("Fatigues",moss,0,0,0,1.01,1.012,1.01)
+        -- Staggered woven pattern on the front, back and outer seam.
+        for i=0,3 do
+            local x=sign*((i*3%4)*.17-.27)
+            local y=.35-i*.23
+            local c=i%2==0 and od or khaki
+            pad("Pixel",c,x,y,-.508,.29,.098,.02)
+            pad("Pixel",c,-x,-y,.508,.32,.13,.02)
+            pad("Pixel",c,.508*sign,y,-x,.02,.14,.29)
+        end
+        if kind=="arm" or kind=="sleeve" then
+            local y=kind=="arm" and .273 or .065
+            local band=kind=="arm" and .067 or .119
+            pad("Insignia",od,.51*sign,y,0,.06,3*band,.65)
+            pad("UA blue",blue,.549*sign,y+.5*band,0,.03,band,.52)
+            pad("UA yellow",gold,.549*sign,y-.5*band,0,.03,band,.52)
+        elseif kind=="leg" or kind=="shin" then
+            pad("Knee",od,0,kind=="leg" and 0 or .29,-.502,.751,kind=="leg" and .24 or .39,.19)
+        end
+        if kind=="leg" or kind=="arm" then
+            pad(kind=="leg" and "Boot" or "Glove",leather,0,-.402,-.047,1.05,.211,1.195)
+        end
+    end
+    group.WorldPivot=CFrame.identity
+    return group
+end
+local function costume()
+    local folder,owner,segments
+    local function remove()
+        if folder then folder:Destroy() end
+        folder,owner,segments=nil,nil,nil
+    end
+    local function follow(char)
+        if owner~=char then
+            remove()
+            owner,segments=char,{}
+            folder=make("Folder",nil,{Name="TCK_LocalUniform"})
+        end
+        local head=char:FindFirstChild("Head")
+        local camera=workspace.CurrentCamera
+        if camera and head and (camera.CFrame.Position-head.Position).Magnitude<1.1 then
+            folder.Parent=nil
+            return
+        end
+        for name,kind in pairs(uniformParts) do
+            local limb=char:FindFirstChild(name)
+            local seg=segments[name]
+            if seg and (seg.limb~=limb or seg.size~=limb.Size) then
+                seg.group:Destroy()
+                segments[name],seg=nil,nil
+            end
+            if limb and limb:IsA("BasePart") then
+                if not seg then
+                    seg={limb=limb,size=limb.Size,group=dressPart(folder,limb,kind)}
+                    segments[name]=seg
+                end
+                if seg.last~=limb.CFrame then
+                    seg.last=limb.CFrame
+                    seg.group:PivotTo(seg.last)
+                end
+            end
+        end
+        if folder.Parent~=workspace then folder.Parent=workspace end
+    end
+    return follow,remove
+end
+
+
 local function dispose(rig)
     if not rig then return end
     if rig.pilot and not rig.pilot.Parent then rig.pilot:Destroy() end
@@ -1569,8 +1817,9 @@ local function dispose(rig)
 end
 local function newRig(kind,striped,scale,preview)
     local folder=Instance.new("Folder")
-    folder.Name=preview and "Showroom" or (kind==1 and "TCK_LocalVan" or "TCK_Biplane")
+    folder.Name=preview and "Showroom" or (kind==1 and "TCK_LocalVan" or kind==2 and "TCK_Biplane" or "TCK_Geran")
     local ok,rig=pcall(function()
+        if kind==3 then return geran(folder) end
         if kind==2 then return biplane(folder,scale,preview) end
         return (geometry and buildGLB or buildOffline)(folder,striped,scale,preview)
     end)
@@ -1578,6 +1827,7 @@ local function newRig(kind,striped,scale,preview)
         folder:Destroy()
         error(rig)
     end
+    if not preview and kind~=3 then accents(rig) end
     rig.kind,rig.angle,rig.radius=kind,.334,rig.radius or .94
     return rig
 end
@@ -1597,6 +1847,7 @@ end
 local function parkModel(rig)
     if rig.kind==2 then
         rig.pilot.Parent=nil
+        vortices(rig,false)
         illuminate(rig,false,false,false)
         planePose(rig,rig.base,0,0)
     else
@@ -1606,6 +1857,576 @@ local function parkModel(rig)
     rig.root.Parent=workspace
 end
 
+local function remotePanel(api,input,tr,parent,command)
+    local ui={held={},bars={},noise={}}
+    local function frame(parent,name,x,y,w,h,c,alpha)
+        return make("Frame",parent,{Name=name,Position=UDim2.fromScale(x,y),Size=UDim2.fromOffset(w,h),
+            BackgroundColor3=c,BackgroundTransparency=alpha or 0,BorderSizePixel=0})
+    end
+    local function rounded(o,r)
+        make("UICorner",o,{CornerRadius=UDim.new(0,r)})
+        return o
+    end
+    local function center(o,dx,dy)
+        o.AnchorPoint=Vector2.new(.5,.5)
+        o.Position=o.Position+UDim2.fromOffset(dx or 0,dy or 0)
+        return o
+    end
+    local function label(parent,text,x,y,w,h,size,color,font)
+        return center(make("TextLabel",parent,{Position=UDim2.fromScale(x,y),Size=UDim2.fromOffset(w,h),
+            BackgroundTransparency=1,Font=font or Enum.Font.Code,TextSize=size,Text=text,TextColor3=color or ink,
+            TextStrokeColor3=black,TextStrokeTransparency=.52}))
+    end
+    local function button(parent,key,text,x,y,w,h,dx,dy)
+        local b=rounded(center(make("TextButton",parent,{Name=key,Text=text,TextColor3=ink,TextSize=13,
+            Font=Enum.Font.GothamBold,BorderSizePixel=0,BackgroundColor3=rgb(38,57,72),
+            Position=UDim2.fromScale(x,y),Size=UDim2.fromOffset(w,h)}),dx,dy),8)
+        api:Connect(b.Activated,function() command(key) end)
+        return b
+    end
+    local card=rounded(center(frame(parent,"Console",.5,.5,318,228,navy,.025)),14)
+    card.Visible=false
+    ui.card=card
+    ui.cardScale=make("UIScale",card,{Scale=1})
+    make("UIStroke",card,{Color=mint,Transparency=.48,Thickness=1})
+    label(card,tr("ГЕРАНЬ   /   ПУЛЬТ","GERAN   /   CONSOLE"),.5,.115,230,25,17,mint,Enum.Font.GothamBold)
+    button(card,"close","×",1,0,29,29,-23,23)
+    ui.note=label(card,"",.5,.27,297,24,14,ink,Enum.Font.GothamMedium)
+    label(card,input.KeyboardEnabled and tr("A D  поворот     W S  скорость\nПробел / Ctrl  высота    C  камера",
+        "A D  turn     W S  speed\nSpace / Ctrl  altitude    C  view") or
+        tr("Управление на экране","Use the on-screen controls"),.5,.45,300,49,14,muted)
+    ui.launch=button(card,"launch","",.5,.7,282,43)
+    ui.launch.BackgroundColor3=mint
+    ui.launch.TextColor3=navy
+    button(card,"remove",tr("Убрать установку","Remove launcher"),.5,.895,282,30)
+
+    local hud=frame(parent,"Downlink",0,0,0,0,navy,1)
+    hud.Size=UDim2.fromScale(1,1)
+    hud.Visible=false
+    ui.hud=hud
+    -- Scale fixed-size instruments on narrow devices without shrinking the feed.
+    ui.hudScale=make("UIScale",hud,{Scale=1})
+    local fx=frame(hud,"Signal",0,0,0,0,rgb(37,76,80),.95)
+    fx.Size=UDim2.fromScale(1,1)
+    fx.ClipsDescendants=true
+    ui.fx=fx
+    ui.tracking=frame(fx,"Sync",0,0,0,16,ink,.96)
+    ui.tracking.Size=UDim2.new(1,0,0,16)
+    make("UIGradient",ui.tracking,{Rotation=90,Transparency=NumberSequence.new(1,0)})
+    for i=1,48 do
+        local scan=frame(fx,"Line",0,(i-1)/48,0,1,black,.87)
+        scan.Size=UDim2.new(1,0,0,1)
+    end
+    for i=1,12 do
+        ui.noise[i]=frame(fx,"Static",0,0,0,1,i%3==0 and black or ink,1)
+    end
+    local strip=rounded(center(frame(hud,"Telemetry",.5,0,310,55,navy,.22),0,36),9)
+    ui.source=label(strip,"",.175,.29,107,21,15,mint)
+    ui.time=label(strip,"",.5,.29,101,21,16)
+    ui.signal=label(strip,"",.782,.29,72,21,14)
+    for i=1,4 do
+        ui.bars[i]=center(frame(strip,"Level",.895,.33,4,4+i*3,mint),6*i,-i*1.5)
+    end
+    ui.stats=label(strip,"",.5,.744,308,22,15)
+    local horizon=center(frame(hud,"Horizon",.5,.5,0,0,ink,1))
+    ui.horizon=horizon
+    for j=-2,2 do
+        for _,q in ipairs(sides) do
+            center(frame(horizon,"Scale",0,0,j==0 and 38 or 17,j==0 and 2 or 1,
+                j==0 and mint or ink,j==0 and .12 or .43),q*58,j*22)
+        end
+    end
+    for _,q in ipairs(sides) do
+        center(frame(hud,"Cross",.5,.5,13,2,ink),q*13,0)
+        center(frame(hud,"Cross",.5,.5,2,13,ink),0,q*13)
+        for _,k in ipairs(sides) do
+            center(frame(hud,"Bracket",.5,.5,15,2,mint,.29),q*103,k*65)
+            center(frame(hud,"Bracket",.5,.5,2,14,mint,.29),q*110,k*59)
+        end
+    end
+    center(frame(hud,"Dot",.5,.5,3,3,mint))
+    ui.mode=label(hud,"",.5,.5,258,23,16,mint)
+    center(ui.mode,0,85)
+    local keys=rounded(center(frame(hud,"Controls",.5,1,304,42,navy,.24),0,-34),10)
+    button(keys,"view",tr("C  Вид","C  View"),.17,.5,91,32)
+    ui.filter=button(keys,"filter","",.5,.5,93,32)
+    button(keys,"abort",tr("X  Выход","X  Exit"),.83,.5,91,32).BackgroundColor3=rgb(111,51,46)
+    if input.KeyboardEnabled then
+        local tip=label(hud,tr("W S  тяга   A D  курс   Пробел / Ctrl  высота   ПКМ  вести мышью",
+            "W S  speed   A D  turn   Space / Ctrl  altitude   RMB  steer"),.5,1,0,27,14)
+        tip.Size=UDim2.new(1,-15,0,27)
+        tip.TextWrapped=true
+        center(tip,0,-78)
+        tip.Visible=not input.TouchEnabled
+    end
+    if input.TouchEnabled then
+        for _,entry in ipairs({{"left","←",0,34,94},{"right","→",0,91,94},
+            {"fast","+",0,34,151},{"slow","−",0,91,151},{"up","↑",1,-40,151},{"down","↓",1,-40,94}}) do
+            local key=entry[1]
+            local b=rounded(center(make("TextButton",hud,{Name=key,Text=entry[2],Font=Enum.Font.GothamBold,
+                TextSize=23,TextColor3=ink,BackgroundColor3=navy,BackgroundTransparency=.18,
+                Position=UDim2.fromScale(entry[3],1),Size=UDim2.fromOffset(51,50)}),entry[4],-entry[5]),14)
+            api:Connect(b.InputBegan,function(k)
+                if k.UserInputType==Enum.UserInputType.Touch then ui.held[key]=k end
+            end)
+        end
+        api:Connect(input.InputEnded,function(k)
+            for key,held in pairs(ui.held) do if held==k then ui.held[key]=nil end end
+        end)
+    end
+    ui.replay=label(parent,tr("ВНЕШНЯЯ КАМЕРА","EXTERNAL VIEW"),.5,1,280,32,15,ink)
+    center(ui.replay,0,-44)
+    ui.replay.Visible=false
+    return ui
+end
+
+local function fitPanel(ui,cam)
+    if not cam then return end
+    local screen=cam.ViewportSize
+    if screen.X<=1 or screen.Y<=1 or screen==ui.screen then return end
+    ui.screen=screen
+    ui.cardScale.Scale=clamp(math.min((screen.X-18)/318,(screen.Y-46)/228),.55,1)
+    local scale=clamp(math.min((screen.X-14)/310,(screen.Y-52)/390),.56,1)
+    ui.hudScale.Scale=scale
+    ui.hud.Size=UDim2.fromScale(1/scale,1/scale)
+end
+
+local function telemetry(ui,f,tr,filter)
+    fitPanel(ui,f.cam)
+    local t=f.t
+    local noise=filter and (1-f.signal) or 0
+    ui.tracking.Position=UDim2.fromScale(0,((t*.32)%1.1)-.1)
+    ui.tracking.BackgroundTransparency=.967-noise*.07
+    ui.horizon.Rotation=math.deg(f.roll)*.6
+    ui.horizon.Position=UDim2.new(.5,0,.5,math.deg(f.pitch)*.91)
+    if t<f.nextHUD then return end
+    f.nextHUD=t+.075
+    ui.fx.Visible=filter and not f.chase
+    ui.filter.Text=filter and tr("V  Эфир","V  Feed") or tr("V  Чисто","V  Clean")
+    ui.source.Text=f.chase and "03 / EXT" or "03 / FPV"
+    ui.time.Text=string.format("%02d:%02d",math.floor(t/60),math.floor(t)%60)
+    ui.signal.Text=string.format("%d%%",math.floor(f.signal*100+.5))
+    for i,bar in ipairs(ui.bars) do
+        bar.BackgroundColor3=i<=math.ceil(f.signal*4) and (f.signal<.32 and amber or mint) or steel
+    end
+    local heading=math.floor(-math.deg(f.yaw)+.5)%360
+    local altitude=workspace:Raycast(f.pos,-UP*1500,f.ray)
+    local alt=altitude and tostring(math.floor(altitude.Distance*.28+.5)) or "--"
+    ui.stats.Text=string.format(tr("%03d км/ч   %03d°   %s м   %d м от ПУ","%03d km/h   %03d°   %s m   %d m out"),
+        math.floor(f.speed*1.008+.5),heading,alt,math.floor(f.range*.28+.5))
+    ui.mode.Text=t<.95 and tr("ВЗЛЁТ","LAUNCH") or
+        (f.signal<.32 and tr("СЛАБЫЙ СИГНАЛ","WEAK SIGNAL") or (f.mouse and "MOUSE" or ""))
+    if ui.fx.Visible then
+        for i,p in ipairs(ui.noise) do
+            p.Position=UDim2.fromScale(math.random()*.95,math.random())
+            p.Size=UDim2.new(math.random()*(.13+noise*.68),0,0,i%5==0 and 2+noise*5 or 1)
+            p.BackgroundTransparency=1-(.11+.42*noise)*math.random()
+        end
+    end
+end
+
+
+-- Client-only effects: a light pulse, expanding hot gas, smoke and embers.
+-- Keep the aircraft in the first frames of the outside shot.
+local function burst(f)
+    local fx=f.fx
+    if f.sound then pcall(function() f.sound:Play() end) end
+    local source=piece(fx,"Flash",rgb(255,222,140),CF(f.impact),V(.18,.18,.18),neon,Enum.PartType.Ball)
+    f.glow=source
+    f.light=make("PointLight",source,{Brightness=13,Range=32,Color=rgb(255,172,78),Shadows=false})
+    local function puff(name,tex,col,alpha,sz,speed,life,accel,drag,emission,count)
+        local e=make("ParticleEmitter",source,{Name=name,Texture="rbxasset://textures/particles/"..tex..".dds",
+            Enabled=false,Rate=0,LightEmission=emission,LightInfluence=0,Color=col,
+            Transparency=alpha,Size=sz,Speed=speed,Lifetime=life,Acceleration=accel,Drag=drag,
+            Rotation=NumberRange.new(-180,180),RotSpeed=NumberRange.new(-80,80),
+            SpreadAngle=Vector2.new(180,180)})
+        e:Emit(count)
+    end
+    local function curve(a,b,c,k)
+        return NumberSequence.new({NumberSequenceKeypoint.new(0,a),NumberSequenceKeypoint.new(k,b),
+            NumberSequenceKeypoint.new(1,c)})
+    end
+    puff("Flame","fire_main",ColorSequence.new(rgb(255,246,168),rgb(235,68,18)),
+        curve(.16,.09,1,.28),curve(1,6.8,3,.44),NumberRange.new(8,28),
+        NumberRange.new(.32,.68),UP*15,4,1,35)
+    puff("Plume","smoke_main",ColorSequence.new(rgb(43,39,36),rgb(100,96,93)),
+        curve(1,.17,1,.23),curve(2,7,12,.48),NumberRange.new(6,23),
+        NumberRange.new(1.3,2.1),UP*12,3,0,31)
+    puff("Dust","smoke_main",ColorSequence.new(rgb(162,146,120),rgb(92,88,84)),
+        curve(.88,.61,1,.28),NumberSequence.new(1.5,6),NumberRange.new(14,32),
+        NumberRange.new(.7,1.3),-UP*9,3,.08,16)
+    puff("Embers","sparkles_main",ColorSequence.new(bulb,amber),NumberSequence.new(.01,1),
+        NumberSequence.new(.65,.04),NumberRange.new(22,52),NumberRange.new(.5,1.35),-UP*48,1.2,1,68)
+    f.shards={}
+    for i=1,16 do
+        local a=i*2.4
+        local v=(V(math.cos(a),math.random()*.95,math.sin(a))+f.normal*.85)*math.random(9,24)
+        local part=piece(fx,"Cinder",i%3==0 and steel or amber,CF(f.impact),
+            V(.068,.066,math.random(3,10)*.1),i%3==0 and metal or neon)
+        f.shards[i]={part=part,v=v}
+    end
+end
+
+local function boomStep(f,rig,dt)
+    f.shot=f.shot+dt
+    local t=f.shot
+    if t>=.075 and not f.glow then
+        rig.body:Destroy()
+        rig.prop:Destroy()
+        burst(f)
+    end
+    local a=math.max(0,t-.075)
+    if f.glow then
+        f.light.Brightness=13*math.exp(-a*7)
+        local size=.2+7*(1-math.exp(-a*19))
+        f.glow.Size=V(size,size,size)
+        f.glow.Transparency=clamp(a*3.3,0,1)
+        if f.shards then
+            for _,s in ipairs(f.shards) do
+                local p=f.impact+s.v*a-UP*(24*a*a)
+                s.part.CFrame=CFrame.lookAt(p,p+s.v-UP*48*a)
+                s.part.Transparency=clamp((a-.26)*1.8,0,1)
+            end
+            if a>.85 then f.shards=nil end
+        end
+    end
+    local wobble=f.clean and 0 or math.exp(-6*a)*.028
+    local pivot=f.impact+UP*math.min(2,a*1.35)
+    f.cam.CFrame=CFrame.lookAt(f.eye,pivot)*A(math.sin(84*a)*wobble,math.cos(62*a)*wobble,0)
+    f.cam.Focus=CF(pivot)
+    f.cam.FieldOfView=64+9*(1-math.exp(-a*3))
+end
+
+-- Sweep hull and wings along the entire travelled segment, even on slow frames.
+local sweepZones={
+    {CF(0,0,-.26),V(.74,.74,5.64)},
+    {CF(0,0,.24),V(3.55,.18,2.82)},
+    {CF(0,0,1.49),V(7.16,.25,1.05)},
+    {CF(-3.52,.23,1.72),V(.16,1.26,.71)},
+    {CF(3.52,.23,1.72),V(.16,1.26,.71)}
+}
+local function sweep(f,nextFrame)
+    local distance=math.huge
+    local result
+    for _,zone in ipairs(sweepZones) do
+        local from=f.frame*zone[1]
+        local delta=(nextFrame*zone[1]).Position-from.Position
+        local hit=workspace:Blockcast(from,zone[2],delta,f.contact)
+        -- Invisible non-solid trigger volumes are not scenery. Still hit glass,
+        -- decorative map meshes, solid barriers, water and terrain.
+        if hit and hit.Instance and hit.Instance:IsA("BasePart")
+            and not hit.Instance.CanCollide and hit.Instance.Transparency>=.99 then
+            hit=workspace:Blockcast(from,zone[2],delta,f.ray)
+        end
+        if hit and hit.Distance/delta.Magnitude<distance then
+            distance=hit.Distance/delta.Magnitude
+            result=hit
+        end
+    end
+    return result,clamp(distance,0,1)
+end
+local function clearEye(f,origin,offset)
+    local hit=workspace:Raycast(origin,offset,f.ray)
+    return hit and origin+offset.Unit*math.max(.08,hit.Distance-.48) or origin+offset
+end
+local function impact(f,ui,hit,rig)
+    f.shot=0
+    f.normal=hit.Normal
+    f.impact=hit.Position+hit.Normal*.28
+    ui.hud.Visible=false
+    ui.replay.Visible=true
+    if f.color then f.color.Enabled=false end
+    -- Pick the clearest reverse angle. Avoid placing the replay camera in a wall.
+    local back=-f.frame.LookVector
+    local side=f.frame.RightVector
+    local best=-math.huge
+    for _,q in ipairs({1,-1,0}) do
+        local offset=back*13+side*(q*10)+UP*6
+        offset=offset+hit.Normal*math.max(0,5-offset:Dot(hit.Normal))
+        local eye=clearEye(f,f.impact,offset)
+        local d=(eye-f.impact).Magnitude
+        if d>best then f.eye,best=eye,d end
+    end
+    boomStep(f,rig,0)
+end
+
+local function axis(f,ui,input,dt)
+    local keys=Enum.KeyCode
+    local function held(name,key)
+        return (ui.held[name] or input:IsKeyDown(key)) and 1 or 0
+    end
+    local turn=held("left",keys.A)-held("right",keys.D)
+    local pitch=held("up",keys.Space)-math.max(held("down",keys.LeftControl),held("down",keys.RightControl))
+    local throttle=held("fast",keys.W)-held("slow",keys.S)
+    f.mouse=input:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
+    if f.mouse then
+        local cursor,screen=input:GetMouseLocation(),f.cam.ViewportSize
+        local function steer(pos,extent)
+            local d=(.5-pos/math.max(1,extent))*2
+            return math.sign(d)*clamp((abs(d)-.08)*1.58,0,1)
+        end
+        if turn==0 then turn=steer(cursor.X,screen.X) end
+        if pitch==0 then pitch=steer(cursor.Y,screen.Y) end
+    end
+    if input:GetFocusedTextBox() then turn,pitch,throttle=0,0,0 end
+    local launch=clamp((f.t-.33)/.55,0,1)
+    f.turn=damp(f.turn,turn*launch,6.8,dt)
+    f.pitch=damp(f.pitch,.21*(1-launch)+pitch*1.02*launch,5.9,dt)
+    f.yaw=f.yaw+f.turn*dt*1.48
+    f.roll=damp(f.roll,f.turn*.69,7,dt)
+    local cruise=throttle>0 and 101 or (throttle<0 and 29 or 64)
+    f.speed=damp(f.speed,cruise,2.8,dt)
+    f.spin=(f.spin+dt*(22+f.speed*.34))%(pi*2)
+    local orientation=A(0,f.yaw,0)*A(f.pitch,0,f.roll)
+    local nextFrame=CF(f.pos+orientation.LookVector*f.speed*dt)*orientation
+    local hit,fraction=sweep(f,nextFrame)
+    f.frame=hit and f.frame:Lerp(nextFrame,fraction) or nextFrame
+    f.pos=f.frame.Position
+    return hit
+end
+local function pilotView(f,ui,tr,dt)
+    f.range=(f.pos-f.start).Magnitude
+    f.signal=clamp(1-f.range/2150,.08,1)
+    if f.signal<.65 and f.t>=f.nextGlitch then
+        f.nextGlitch=f.t+.5+math.random()*1.8
+        f.glitchUntil=f.t+.055+math.random()*.06
+    end
+    local ext=f.chase
+    local noisy=not (f.clean or ext)
+    if f.color then
+        f.color.Enabled=noisy
+        f.color.Brightness=noisy and f.t<f.glitchUntil and .12 or 0
+    end
+    local glitch=noisy and f.t<f.glitchUntil
+    local shake=noisy and (.00075+(1-f.signal)^2*.008) or 0
+    if glitch then shake=shake+.009 end
+    local aim=CF(f.pos)*A(0,f.yaw,0)*A(f.pitch,0,f.roll*(ext and .18 or .6))
+    if ext then
+        local eye=clearEye(f,f.pos,aim:VectorToWorldSpace(V(0,2.7,10.8)))
+        f.cam.CFrame=CFrame.lookAt(eye,f.pos+aim.LookVector*3,aim.UpVector)
+    else
+        local pos=clearEye(f,f.pos,aim.LookVector*3.19)
+        f.cam.CFrame=CF(pos)*aim.Rotation*A(math.sin(f.t*81)*shake,math.sin(f.t*45)*shake,0)
+    end
+    f.cam.Focus=CF(f.pos+aim.LookVector*(ext and 1 or 18))
+    f.cam.FieldOfView=damp(f.cam.FieldOfView,(ext and 66 or 76)+f.speed*.093,5,dt)
+    telemetry(ui,f,tr,not f.clean)
+end
+
+
+local function remoteControl(api,user,input,tr,avatar,filters,ground,overlap,buttons,getGui,occupied)
+    local self={clean=false}
+    local ui
+    local function warnUser(ru,en) api:Notify(tr(ru,en),"warning") end
+    local function closeCard()
+        if ui then ui.card.Visible=false end
+        self.open=false
+    end
+    local function finish()
+        local f=self.flight
+        self.flight=nil
+        if not f then return end
+        -- Restore independent resources first, even if a GUI or the map was removed.
+        if f.root.Parent then f.root.Anchored=f.anchored end
+        if f.hum.Parent then f.hum.AutoRotate=f.auto end
+        if f.color then f.color:Destroy() end
+        if f.cam.Parent then
+            f.cam.CFrame=f.oldView
+            f.cam.Focus=f.oldFocus
+            f.cam.FieldOfView=f.oldFov
+            f.cam.CameraType=f.oldType
+        end
+        if f.fx then f.fx:Destroy() end
+        ui.hud.Visible=false
+        ui.replay.Visible=false
+        ui.held={}
+        local rig=self.rig
+        if rig then
+            if rig.body.Parent then rig.body:Destroy() end
+            if rig.prop.Parent then rig.prop:Destroy() end
+            rig.spent=true
+            rig.led.Color=amber
+        end
+    end
+    function self:clear()
+        finish()
+        closeCard()
+        if self.rig then dispose(self.rig) self.rig=nil end
+    end
+    function self:near()
+        if not self.rig or self.flight or occupied() or self.rig.root.Parent~=workspace then return false end
+        local char,hum,root=avatar()
+        if not root or hum.PlatformStand then return false end
+        local path=self.rig.base.Position+UP*1.6-root.Position
+        if path.Magnitude>10 then return false end
+        filters(char)
+        return path.Magnitude<.01 or not workspace:Raycast(root.Position,path,self.ray)
+    end
+    local function findPad(root,foot)
+        local look=root.CFrame.LookVector
+        local level=CF(root.Position)*A(0,math.atan2(-look.X,-look.Z),0)
+        for _,p in ipairs({V(5.5,0,-1.3),V(-5.5,0,-1.3),V(0,0,-5.6),V(0,0,5.6)}) do
+            local origin=(level*CF(p)).Position
+            local hit=ground(origin,foot+2.25)
+            if hit and hit.Normal.Y>.94 and abs(root.Position.Y-foot-hit.Position.Y)<1.6
+                and not workspace:Raycast(root.Position,origin-root.Position,self.ray) then
+                local base=CF(hit.Position)*level.Rotation
+                local box=base*CF(0,2.24,0)
+                if #workspace:GetPartBoundsInBox(box,V(7.46,4.2,6.42),overlap)==0 then
+                    local stable=true
+                    for _,z in ipairs({2.22,-2.22}) do
+                        local edge=ground((base*CF(0,.6,z)).Position,1.14)
+                        if not edge or abs(edge.Position.Y-hit.Position.Y)>.42 then stable=false end
+                    end
+                    if stable then return base end
+                end
+            end
+        end
+    end
+    local function deploy()
+        local char,hum,root=avatar()
+        if not root or hum.PlatformStand or hum.FloorMaterial==material.Air then
+            return warnUser("Встань на землю.","Stand on the ground first.")
+        end
+        filters(char)
+        self.ray=RaycastParams.new()
+        self.ray.FilterType=Enum.RaycastFilterType.Exclude
+        self.ray.FilterDescendantsInstances={char}
+        self.ray.RespectCanCollide=true
+        local base=findPad(root,height(hum,root,char))
+        if not base then return warnUser("Нужно больше места на ровной земле.","Find a clear, level area.") end
+        if not ui then
+            local gui=getGui()
+            if not gui then return warnUser("Нет доступа к PlayerGui.","PlayerGui is unavailable.") end
+            ui=remotePanel(api,input,tr,gui,function(key) self:command(key) end)
+        end
+        local nextRig=newRig(3,false,1,false)
+        nextRig.base=base
+        nextRig.rack:PivotTo(base)
+        dronePose(nextRig,base*launchMount,.45)
+        self:clear()
+        self.rig=nextRig
+        nextRig.root.Parent=workspace
+    end
+    local function open()
+        if not self:near() then
+            return warnUser("Подойди к установке или вызови новую.","Move closer or deploy a new launcher.")
+        end
+        fitPanel(ui,workspace.CurrentCamera)
+        self.open=true
+        ui.note.Text=self.rig.spent and tr("Установка пуста","Launcher empty") or tr("Готова к запуску","Ready to launch")
+        ui.launch.Text=self.rig.spent and tr("Новая установка","New launcher") or tr("ЗАПУСК    /    R","LAUNCH    /    R")
+        ui.card.Visible=true
+    end
+    local function launch()
+        if not self.open or not self:near() then closeCard() return end
+        if self.rig.spent then deploy() return end
+        local char,hum,root=avatar()
+        local cam=workspace.CurrentCamera
+        if not cam or not root or hum.FloorMaterial==material.Air then
+            return warnUser("Сначала встань на землю.","Stand on the ground first.")
+        end
+        local base=self.rig.base
+        local frame=base*launchMount
+        local look=base.LookVector
+        local f={char=char,hum=hum,root=root,anchored=root.Anchored,auto=hum.AutoRotate,cam=cam,
+            oldType=cam.CameraType,oldFov=cam.FieldOfView,oldFocus=cam.Focus,oldView=cam.CFrame,
+            clean=self.clean,t=0,nextHUD=0,nextGlitch=0,glitchUntil=0,range=0,signal=1,spin=.45,turn=0,speed=6,pitch=.21,
+            yaw=math.atan2(-look.X,-look.Z),roll=0,start=frame.Position,frame=frame,pos=frame.Position,ray=self.ray}
+        f.contact=RaycastParams.new()
+        f.contact.FilterType=Enum.RaycastFilterType.Exclude
+        f.contact.FilterDescendantsInstances={char,self.rig.root}
+        self.flight=f
+        closeCard()
+        root.Anchored=true
+        hum.AutoRotate=false
+        hum.Jump=false
+        cam.CameraType=Enum.CameraType.Scriptable
+        f.fx=make("Folder",workspace,{Name="TCK_LocalFX"})
+        pcall(function()
+            f.color=make("ColorCorrectionEffect",cam,{Name="Downlink",TintColor=rgb(211,237,225),
+                Saturation=-.48,Contrast=.13,Enabled=not self.clean})
+        end)
+        -- Optional Roblox sound effect. No wait on asset loading or permissions.
+        pcall(function()
+            f.sound=make("Sound",f.fx,{Name="Impact",SoundId="rbxassetid://138186576",
+                Volume=.65,PlaybackSpeed=.87})
+        end)
+        self.rig.led.Color=amber
+        ui.hud.Visible=true
+        pilotView(f,ui,tr,1)
+    end
+    local function process(key)
+        local f=self.flight
+        if f then
+            if key=="abort" then finish()
+            elseif not f.shot and key=="view" then f.chase=not f.chase
+            elseif not f.shot and key=="filter" then self.clean=not self.clean f.clean=self.clean end
+        elseif key=="close" or (key=="panel" and self.open) then closeCard()
+        elseif not occupied() then
+            if key=="remove" then self:clear()
+            elseif key=="launch" then launch()
+            elseif key=="deploy" then deploy()
+            elseif key=="panel" then open() end
+        end
+        buttons()
+    end
+    function self:command(key)
+        local ok,err=pcall(process,key)
+        if not ok then
+            self:clear()
+            buttons()
+            api:Notify(tr("Пульт отключён. ","Console closed. ")..tostring(err):sub(1,140),"error")
+        end
+    end
+    function self:tick(dt)
+        local f=self.flight
+        if not f then
+            if self.rig and self.rig.root.Parent~=workspace then self:clear() buttons()
+            elseif self.open then
+                if not self:near() then closeCard() buttons()
+                else fitPanel(ui,workspace.CurrentCamera) end
+            end
+            return
+        end
+        if user.Character~=f.char or not f.char.Parent or not f.root.Parent or f.hum.Health<=0
+            or not f.hum.Parent or not f.root.Anchored or f.hum.Sit or workspace.CurrentCamera~=f.cam
+            or not self.rig.root.Parent or not ui.hud.Parent then
+            finish()
+            buttons()
+            return
+        end
+        f.hum.Jump=false
+        if f.shot then
+            boomStep(f,self.rig,dt)
+            if f.shot>=2.35 then finish() buttons() end
+            return
+        end
+        -- Short substeps bound the rotation per sweep on low frame rates.
+        local remaining=math.min(dt,.2)
+        while remaining>.00001 do
+            local step=math.min(remaining,1/40)
+            remaining=remaining-step
+            f.t=f.t+step
+            local hit=axis(f,ui,input,step)
+            if hit then
+                dronePose(self.rig,f.frame,f.spin)
+                impact(f,ui,hit,self.rig)
+                return
+            end
+        end
+        dronePose(self.rig,f.frame,f.spin)
+        pilotView(f,ui,tr,dt)
+        if f.pos.Y<workspace.FallenPartsDestroyHeight then
+            finish()
+            buttons()
+            warnUser("Герань покинула карту.","Outside the map.")
+        end
+    end
+    return self
+end
+
+
 local function init(api)
     local user=game:GetService("Players").LocalPlayer
     local run=game:GetService("RunService")
@@ -1614,7 +2435,7 @@ local function init(api)
     local function tr(ru,eng) return en and eng or ru end
     local saved=api:LoadData("garage")
     if type(saved)~="table" then saved={} end
-    local selected=saved.vehicle==2 and 2 or 1
+    local selected=(saved.vehicle==2 or saved.vehicle==3) and saved.vehicle or 1
     local sizes={1,.85,.7,1.15}
     local size=sizes[saved.garageSize] and saved.garageSize or 1
     local striped=saved.striped==true
@@ -1626,6 +2447,9 @@ local function init(api)
         return sizes[size]*(kind==1 and (.395/.28) or 1)
     end
     local mask,release=visibility()
+    local follow,undress=costume()
+    local uniform=false
+    local remote,skinButton,removePad,guide,viewLabel,remotePrompt
     local slots={}
     local active,motion,display
     local status,action,lightButton,selector,sizeMenu,recall
@@ -1639,7 +2463,7 @@ local function init(api)
     overlap.FilterType=Enum.RaycastFilterType.Exclude
     overlap.RespectCanCollide=true
     overlap.MaxParts=1
-    local names={tr("Бусик ТЦК","ТЦК van"),tr("Самолёт-бочка","Barrel plane")}
+    local names={tr("Бусик ТЦК","ТЦК van"),tr("Потужнолёт","Barrel plane"),tr("Герань","Geran")}
     local function filters(char)
         -- Декорации отключены от запросов. Исключаем также самого игрока.
         if char then
@@ -1657,6 +2481,38 @@ local function init(api)
     end
     local function buttons()
         if not action then return end
+        local drone=selected==3
+        local deployed=remote and remote.rig~=nil
+        local flying=remote and remote.flight~=nil
+        if skinButton then
+            skinButton.Text=uniform and tr("Форма ВСУ   /   вернуть свой скин","AFU uniform   /   restore avatar")
+                or tr("Надеть форму ВСУ","Wear AFU uniform")
+            skinButton.TextColor3=uniform and mint or ink
+        end
+        if removePad then removePad.Visible=drone and deployed and not flying end
+        if guide then
+            guide.Text=drone and tr("F   пульт   ·   R   запуск   ·   X   выход\nW / S   скорость    A / D   курс    ПКМ   мышь\nПробел / Ctrl   высота    C   вид    V   помехи",
+                "F   console   ·   R   launch   ·   X   exit\nW / S   speed    A / D   turn    RMB   mouse\nSpace / Ctrl   altitude    C   view    V   filter")
+                or tr("E   сесть / выйти   ·   в воздухе — посадка\nW / S   тяга и тормоз    A / D   поворот\nПробел   набор высоты    Ctrl   снижение",
+                "E   enter / exit   ·   in flight — land\nW / S   throttle and brake    A / D   turn\nSpace   climb    Ctrl   descend")
+        end
+        if drone then
+            action.Text=flying and tr("Завершить полёт   [X]","End flight   [X]")
+                or (deployed and (remote.open and tr("Закрыть пульт   [F]","Close console   [F]")
+                or tr("Пульт Герани   [F]","Geran controls   [F]")) or tr("Поставить установку","Deploy launcher"))
+            action.BackgroundColor3=flying and rgb(144,64,49) or api.Colors.Accent
+            status.Text=flying and tr("Камера на борту   /   игрок на месте","On board camera   /   player stationary")
+                or (deployed and (remote.rig.spent and tr("Пусто   ·   вызови новую","Empty   ·   deploy another")
+                    or tr("Готово   ·   нажми F рядом","Ready   ·   press F nearby"))
+                or tr("Нужна ровная площадка","Find a level area"))
+            if recall then
+                recall.Visible=deployed and not flying
+                recall.Text=tr("Новая установка здесь","New launcher here")
+            end
+            if climb then climb.Visible=false descend.Visible=false end
+            return
+        end
+        if recall then recall.Text=tr("Вызвать сюда","Bring here") end
         local flight=active and active.kind==2
         local boarding=slots[selected]~=nil
         local exit=tr("Выйти","Exit")
@@ -1678,6 +2534,17 @@ local function init(api)
 
     local function ground(p,len)
         return workspace:Raycast(p,-UP*len,ray)
+    end
+    remote=remoteControl(api,user,input,tr,avatar,filters,ground,overlap,buttons,
+        function() return gui end,function() return closed or active~=nil end)
+    local function dress()
+        if active then undress() return end
+        local char=user.Character
+        local hum=char and char:FindFirstChildOfClass("Humanoid")
+        if uniform and hum and hum.Health>0 and char.Parent then
+            mask(char)
+            follow(char)
+        else undress() release() end
     end
     local function freeAt(floor,feet)
         local tall=math.max(3,feet+1.65)
@@ -1748,6 +2615,8 @@ local function init(api)
         end
     end
     local function clear()
+        remote:clear()
+        undress()
         stopMotion()
         for i=1,2 do dispose(slots[i]) slots[i]=nil end
         if not closed then buttons() end
@@ -1936,6 +2805,7 @@ local function init(api)
         rig.angle=(rig.angle+dt*(6.35+.19*m.speed+abs(m.lift)*.24))%(pi*2)
         rig.base=CF(pos-UP*foot)*orientation
         planePose(rig,rig.base,m.pitch,m.roll)
+        vortices(rig,m.air and m.speed>34)
         if m.landing and overLand and not nextAir then
             m.landing=false
             requestExit()
@@ -1967,9 +2837,16 @@ local function init(api)
         if not cam then return end
         local px=viewport.AbsoluteSize
         local aspect=px.Y>1 and math.max(.6,px.X/px.Y) or 2
-        local target=V(0,selected==2 and 2.26 or 2.52,0)
-        local dist=selected==2 and math.max(14.5,23/aspect) or math.max(19.7,30.9/aspect)
-        cam.CFrame=CFrame.lookAt(target+((selected==2 and view==1) and V(.74,.37,-1) or angles[view]).Unit*dist,target)
+        local centre=selected==3 and 1.65 or selected==2 and 2.26 or 2.52
+        local shift=selected==1 and .57 or .34
+        local target=V(0,centre-(view==2 and .06 or shift),0)
+        local dist=selected==2 and math.max(15.1,23/aspect) or math.max(20.3,30.9/aspect)
+        if selected==3 then dist=math.max(13,20.5/aspect) end
+        local angle=angles[view]
+        if view==1 and selected==2 then angle=V(.74,.37,-1)
+        elseif view==1 and selected==3 then angle=V(.74,.61,-1) end
+        if viewLabel then viewLabel.Text=string.format("%02d   /   04    ›",view) end
+        cam.CFrame=CFrame.lookAt(target+angle.Unit*dist,target)
     end
     local function refreshDisplay()
         if not viewport then return end
@@ -1978,25 +2855,39 @@ local function init(api)
         illuminate(nextRig,selected==2 or headlights,false,false)
         if display then dispose(display) end
         display=nextRig
-        badge.Text=selected==2 and "02    /    BIPLANE" or "01    /    ТЦК"
+        badge.Text=selected==3 and "03   /   GERAN" or selected==2 and "02   /   BIPLANE" or "01   /   ТЦК"
         reframe()
     end
     local function gallery()
         local panel=api:CreateLabel("",{Id="garage_preview"})
-        panel.Size=UDim2.new(1,0,0,182)
+        panel.Size=UDim2.new(1,0,0,202)
         panel.BackgroundTransparency=0
-        panel.BackgroundColor3=rgb(23,30,44)
+        panel.BackgroundColor3=rgb(36,55,72)
         panel.ClipsDescendants=true
         make("UICorner",panel,{CornerRadius=UDim.new(0,10)})
-        make("UIGradient",panel,{Rotation=90,Color=ColorSequence.new(rgb(134,157,191),ink)})
+        make("UIGradient",panel,{Rotation=64,Color=ColorSequence.new(rgb(86,112,137),ink)})
+        for j=0,5 do
+            make("Frame",panel,{Size=UDim2.new(1,0,0,1),Position=UDim2.fromScale(0,.67+.011*j*j),
+                BorderSizePixel=0,BackgroundColor3=muted,BackgroundTransparency=.87})
+        end
+        for j=-4,4 do
+            make("Frame",panel,{Size=UDim2.new(0,1,0,91),Position=UDim2.fromScale(.5+j*.135,.65),
+                Rotation=-j*9,BorderSizePixel=0,BackgroundColor3=muted,BackgroundTransparency=.91})
+        end
+        local shadow=make("Frame",panel,{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.79),
+            Size=UDim2.fromScale(.47,.067),BorderSizePixel=0,BackgroundColor3=black,BackgroundTransparency=.53})
+        make("UICorner",shadow,{CornerRadius=UDim.new(1,0)})
         viewport=make("ViewportFrame",panel,{Name="TCK_View",BackgroundTransparency=1,
             Size=UDim2.new(1,0,1,-14),Position=UDim2.fromOffset(0,7),
             LightDirection=V(-.63,-1,.54),Ambient=rgb(164,173,196),LightColor=rgb(255,246,230)})
         cam=make("Camera",viewport,{FieldOfView=29})
         viewport.CurrentCamera=cam
-        badge=make("TextLabel",panel,{Text="",TextColor3=ink,TextSize=12,
+        badge=make("TextLabel",panel,{Text="",TextColor3=mint,TextSize=12,
             BackgroundTransparency=1,Font=Enum.Font.GothamBold,Size=UDim2.fromOffset(112,25),
             Position=UDim2.fromOffset(12,2),TextXAlignment=Enum.TextXAlignment.Left})
+        viewLabel=make("TextLabel",panel,{Text="",TextColor3=ink,TextSize=13,
+            BackgroundTransparency=1,Font=Enum.Font.Code,Size=UDim2.fromOffset(105,25),
+            Position=UDim2.new(1,-117,0,2),TextXAlignment=Enum.TextXAlignment.Right})
         local click=make("TextButton",panel,{Size=UDim2.fromScale(1,1),Text="",
             Name="ChangeView",BackgroundTransparency=1,AutoButtonColor=false})
         make("TextLabel",click,{Text=tr("Сменить ракурс   ›","Change view   ›"),
@@ -2022,6 +2913,7 @@ local function init(api)
     end
 
     local function choose(kind)
+        if remote.open then remote:command("close") end
         selected=kind
         if selector then selector:Set(kind,false) end
         refreshDisplay()
@@ -2029,7 +2921,7 @@ local function init(api)
         buttons()
     end
     local function board(kind,bring)
-        if closed or active then return end
+        if closed or active or remote.flight or kind==3 then return end
         local char,hum,root=avatar()
         if not root or hum.PlatformStand then
             api:Notify(tr("Сначала встань на ноги.","Stand up before boarding."),"info")
@@ -2062,6 +2954,7 @@ local function init(api)
             root.AssemblyAngularVelocity=ZERO
         end
         active=rig
+        undress()
         motion={char=char,hum=hum,root=root,pos=root.Position,yaw=yaw,spin=rig.spin or 0,steer=0,
             normal=UP,pitch=0,roll=0,speed=0,brake=0,lift=0,turn=0}
         local m=motion
@@ -2098,6 +2991,15 @@ local function init(api)
             requestExit()
             return true
         end
+        if remote.flight then
+            if fromMenu then remote:command("abort") end
+            return fromMenu
+        end
+        if fromMenu and selected==3 then
+            remote:command((bring or not remote.rig) and "deploy" or "panel")
+            return true
+        end
+        if remote.open then return false end
         if fromMenu then board(selected,bring) return true end
         local rig=nearby()
         if not rig then return false end
@@ -2110,16 +3012,29 @@ local function init(api)
         return used
     end
     local function hotkey(k,processed)
-        if closed or processed or k.KeyCode~=Enum.KeyCode.E or input:GetFocusedTextBox() then return false end
-        return safeAction(false,false)
+        if closed or processed or input:GetFocusedTextBox() then return false end
+        local key,keys=k.KeyCode,Enum.KeyCode
+        if remote.flight then
+            if key==keys.X then remote:command("abort")
+            elseif key==keys.C then remote:command("view")
+            elseif key==keys.V then remote:command("filter")
+            else return false end
+        elseif key==keys.F and (remote.open or remote:near()) then
+            if selected~=3 then choose(3) end
+            remote:command("panel")
+        elseif key==keys.R and remote.open then remote:command("launch")
+        elseif key==keys.E then return safeAction(false,false)
+        else return false end
+        return true
     end
     if api.SetInputInterceptor then api:SetInputInterceptor(hotkey)
     else api:Connect(input.InputBegan,hotkey) end
 
     selector=api:CreateDropdown(tr("Транспорт","Vehicle"),names,selected,function(_,kind)
-        if active then
+        if active or remote.flight then
             selector:Set(selected,false)
-            api:Notify(tr("Сначала выйди по E.","Press E to exit first."),"info")
+            api:Notify(remote.flight and tr("Заверши полёт по X.","Press X to end the flight.")
+                or tr("Сначала выйди по E.","Press E to exit first."),"info")
         else choose(kind) end
     end,{Id="vehicle"})
     action=api:CreateButton(tr("Сесть","Enter"),function() safeAction(true,false) end,
@@ -2129,6 +3044,17 @@ local function init(api)
     recall=api:CreateButton(tr("Вызвать сюда","Bring here"),function()
         if not active then safeAction(true,true) end
     end,{Id="garage_recall",AutoButtonColor=true,Size=UDim2.new(1,0,0,36)})
+    removePad=api:CreateButton(tr("Убрать установку","Remove launcher"),function()
+        if not closed and not active and not remote.flight then remote:command("remove") end
+    end,{Id="geran_remove",Size=UDim2.new(1,0,0,36)})
+    skinButton=api:CreateButton(tr("Надеть форму ВСУ","Wear AFU uniform"),function()
+        uniform=not uniform
+        if not uniform then
+            undress()
+            if not active then release() end
+        end
+        buttons()
+    end,{Id="local_uniform",Size=UDim2.new(1,0,0,36)})
     local function rebuild(kind)
         local old=slots[kind]
         if not old then return end
@@ -2157,7 +3083,7 @@ local function init(api)
         if active and active.kind==1 then illuminate(active,headlights,active.stop,active.reverse) end
         save()
     end,{Id="van_lights",AutoButtonColor=true,Size=UDim2.new(1,0,0,36)})
-    sizeMenu=api:CreateDropdown(tr("Масштаб","Scale"),{"100 %","85 %","70 %","115 %"},size,
+    sizeMenu=api:CreateDropdown(tr("Масштаб авто и самолёта","Van and plane scale"),{"100 %","85 %","70 %","115 %"},size,
         function(_,index)
             if active then
                 sizeMenu:Set(size,false)
@@ -2169,12 +3095,12 @@ local function init(api)
             rebuild(2)
             save()
         end,{Id="van_size"})
-    api:CreateButton(tr("Убрать со стоянки","Clear parking"),function()
-        if active then api:Notify(tr("Сначала выйди по E.","Press E to exit first."),"info")
+    api:CreateButton(tr("Очистить стоянку","Clear parking"),function()
+        if remote.flight then api:Notify(tr("Сначала заверши полёт по X.","Press X to end the flight."),"info")
+        elseif active then api:Notify(tr("Сначала выйди по E.","Press E to exit first."),"info")
         else clear() end
     end,{Id="garage_clear",Size=UDim2.new(1,0,0,36)})
-    local guide=api:CreateLabel(tr("E   сесть / выйти   ·   в воздухе — посадка\nW / S   тяга и тормоз    A / D   поворот\nПробел   набор высоты    Ctrl   снижение",
-        "E   enter / exit   ·   in flight — land\nW / S   throttle and brake    A / D   turn\nSpace   climb    Ctrl   descend"),{Id="flight_guide"})
+    guide=api:CreateLabel("",{Id="flight_guide"})
     guide.Size=UDim2.new(1,0,0,68)
 
     local function cockpit()
@@ -2194,6 +3120,18 @@ local function init(api)
             Text="",TextSize=12,Visible=false})
         make("UICorner",instruments,{CornerRadius=UDim.new(0,9)})
         api:Connect(prompt.Activated,function() safeAction(false,false) end)
+        remotePrompt=make("TextButton",gui,{Name="GeranConsole",AnchorPoint=Vector2.new(.5,1),
+            Position=UDim2.new(.5,0,1,-78),Size=UDim2.fromOffset(238,34),BorderSizePixel=0,
+            BackgroundColor3=navy,TextColor3=mint,TextSize=14,Font=Enum.Font.GothamBold,
+            Text=(input.KeyboardEnabled and "[ F ]   " or "")..tr("Пульт Герани","Geran console"),Visible=false})
+        make("UICorner",remotePrompt,{CornerRadius=UDim.new(0,10)})
+        make("UIStroke",remotePrompt,{Color=mint,Thickness=1,Transparency=.32,ApplyStrokeMode=Enum.ApplyStrokeMode.Border})
+        api:Connect(remotePrompt.Activated,function()
+            if not closed and remote:near() then
+                if selected~=3 then choose(3) end
+                remote:command("panel")
+            end
+        end)
         local function touchButton(label,offset,key)
             local button=make("TextButton",gui,{Visible=false,Name=key,Text=label,
                 Position=UDim2.new(1,-80,1,offset),Size=UDim2.fromOffset(56,48),
@@ -2216,17 +3154,30 @@ local function init(api)
     local hudOK=pcall(cockpit)
     local function hud()
         if not hudOK or not prompt then return end
+        if remote.flight or remote.open then
+            prompt.Visible=false
+            remotePrompt.Visible=false
+            return
+        end
         local rig=active or nearby()
         prompt.Visible=rig~=nil
+        remotePrompt.Visible=remote:near()
+        remotePrompt.Position=UDim2.new(.5,0,1,rig and -120 or -78)
         if not rig then return end
         local m=motion
         local title
-        instruments.Visible=(m and m.flight) or false
+        instruments.Visible=m~=nil
         if not active then title=tr("Сесть","Enter").."   ·   "..names[rig.kind]
         elseif m.landing then title=tr("Отменить посадку","Cancel landing")
         elseif m.air then title=tr("Посадить и выйти","Land and exit")
         else title=tr("Выйти","Exit").."   ·   "..names[rig.kind] end
         prompt.Text=(input.KeyboardEnabled and "[ E ]    " or "")..title
+        if m and not m.flight then
+            local speed=math.floor(abs(m.speed)*1.008+.5)
+            local gear=m.speed<-.8 and "R" or (m.speed>.8 and "D" or "P")
+            instruments.Text=string.format("%s    /    %03d %s    •    %s",gear,speed,tr("км/ч","km/h"),
+                m.brake>0 and tr("ТОРМОЗ","BRAKE") or (headlights and tr("ФАРЫ","LIGHTS") or "—"))
+        end
         if m and m.flight then
             local alt=m.alt and tostring(math.floor(math.max(0,m.alt)*.28+.5)) or "—"
             instruments.Text=string.format("%d %s     •     %s %s\n%s",math.floor(m.speed*1.008+.5),
@@ -2243,6 +3194,24 @@ local function init(api)
         if active then
             local ok,err=pcall(update,dt)
             if not ok then fail(err) end
+        end
+        if remote.rig then
+            local ok,err=pcall(remote.tick,remote,dt)
+            if not ok then
+                remote:clear()
+                buttons()
+                api:Notify(tr("Полёт завершён. ","Flight ended. ")..tostring(err):sub(1,140),"error")
+            end
+        end
+        if uniform and not active then
+            local ok,err=pcall(dress)
+            if not ok then
+                uniform=false
+                undress()
+                release()
+                buttons()
+                api:Notify(tr("Форма отключена. ","Uniform disabled. ")..tostring(err):sub(1,140),"warning")
+            end
         end
         clock=clock+dt
         if clock>=.11 then
