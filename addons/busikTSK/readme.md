@@ -1,6 +1,6 @@
 ## RU
 
-**busikTSK 3.1** · Бусик ТЦК, Потужнолёт и Герань
+**busikTSK 3.1.1** · Бусик ТЦК, Потужнолёт и Герань
 
 Включи аддон, открой «Транспорт» и выбери модель. Нажми на превью, чтобы сменить ракурс.
 
@@ -8,7 +8,7 @@
 
 В меню «Громкость аддона» выбери от 0 до 100 %. Начальная громкость 75 %. Настройка сохраняется и действует только на busikTSK.
 
-- **Бусик** — дверь, стартер, холостой ход, разгон, торможение и сигнал заднего хода. Нажми **H** или экранную кнопку «Сигнал», чтобы посигналить.
+- **Бусик** — дверь, стартер, холостой ход, разгон, торможение и сигнал заднего хода. Клаксон — **G** или кнопка «Сигнал». **H** открывает и закрывает AXAHUB.
 - **Потужнолёт** — обороты винта и шум воздуха меняются при разгоне и наборе высоты. При касании земли слышен удар полозьев.
 - **Герань** — щелчок установки, запуск, мотор, ветер и радиопомехи. При столкновении двигатель глохнет, затем слышны взрыв и звон обломков.
 
@@ -38,7 +38,7 @@
 
 ## EN
 
-**busikTSK 3.1** · TCK van, barrel biplane and Geran
+**busikTSK 3.1.1** · TCK van, barrel biplane and Geran
 
 Enable the addon and pick a model under **Vehicle**. Tap the preview to change the angle.
 
@@ -46,7 +46,7 @@ Enable the addon and pick a model under **Vehicle**. Tap the preview to change t
 
 Set **Addon volume** from 0 to 100%. The default is 75%. This setting is saved and only affects busikTSK.
 
-- **Van** — doors, ignition, idle, acceleration, braking and reversing. Press **H** or tap **Horn** to honk.
+- **Van** — doors, ignition, idle, acceleration, braking and reversing. Press **G** or tap **Horn** to honk. **H** toggles the AXAHUB menu.
 - **Biplane** — propeller pitch and wind respond to speed and climb rate. The skids make contact on landing.
 - **Geran** — launcher latch, launch, engine, wind and radio static. On impact the motor cuts out, followed by the blast and falling metal.
 
