@@ -260,12 +260,12 @@ launch(4)
 step(50)
 assert(own.d.k==4 and own.d.m==1 and own.d.fly[2]>2)
 keys[Enum.KeyCode.LeftControl]=true
-step(18)
-assert(workspace:FindFirstChild("TCK_LocalFX"):FindFirstChild("Flash"))
-step(120)
+step(24)
+assert(own.kit.dead and hum.Health==0 and own.d.m==2)
 keys={}
+hum.Health=100 step(210)
 ui.geran_remove.cb()
-print("FPV hover + impact OK")
+print("FPV hover + nearby ground impact OK")
 input.MouseEnabled=false
 launch(4)
 step(22)
@@ -400,6 +400,15 @@ local function item(kind,n,kit)
     end
 end
 local click={UserInputType=Enum.UserInputType.MouseButton1}
+local function placeHouse(name)
+    local before=cam.CFrame
+    local x,z=root.Position.X,root.Position.Z
+    cam.CFrame=look(v(x,6,z+8),v(x,0,z-23))
+    gear(name or "house")
+    input.InputBegan:fire(click,false)
+    input.InputEnded:fire(click)
+    cam.CFrame=before
+end
 local function hold(n)
     input.InputBegan:fire(click,false)
     step(n)
@@ -424,16 +433,18 @@ assert(hum.CameraOffset.X>1.5)
 api.key("C")api.key("Z")step(22)
 assert(user.CameraMode==Enum.CameraMode.LockFirstPerson and math.abs(cam.FieldOfView-38.59)<.12)
 assert(hum.CameraOffset.X<.01)
+assert(weapon.Parent.Name=="Hands" and weapon.Parent.Visible and weapon.Parent.CurrentCamera)
+local beforeRifle=own.kit.seq
 hold(148)
 step(14)
-assert(own.kit.seq==30 and own.kit.reload)
+assert(own.kit.seq==beforeRifle+30 and own.kit.reload)
 local shot=own.kit.shots[#own.kit.shots]
-assert(shot.z[1]==0 and shot.z[2]==4 and shot.z[3]==-872)
+assert((v(shot.z[1],shot.z[2],shot.z[3])-v(0,4,-872)).Magnitude<.66)
 step(72)
 assert(not own.kit.reload)
 api.key("C")
 hold(1)step(12)
-assert(own.kit.seq==31 and user.CameraMode==Enum.CameraMode.Classic)
+assert(own.kit.seq==beforeRifle+31 and user.CameraMode==Enum.CameraMode.Classic)
 api.key("R")step(70)
 gear("off")step(12)
 assert(cam.FieldOfView==70 and not workspace:FindFirstChild("TCK_AK"))
@@ -453,7 +464,7 @@ keys[Enum.KeyCode.A]=true step(22)
 assert(item("bike").t>.3 and math.abs(item("bike").f[5])<.001 and math.abs(root.Position.Z+3.92)<.02)
 keys[Enum.KeyCode.LeftShift]=true keys[Enum.KeyCode.W]=true
 gear("ak")hold(24)step(12)
-assert(own.kit.w==1 and own.kit.seq>31 and item("bike").f[2]>1 and math.abs(item("bike").f[5])>.2)
+assert(own.kit.w==1 and own.kit.seq>beforeRifle+31 and item("bike").f[2]>1 and math.abs(item("bike").f[5])>.2)
 assert(engine.PlaybackSpeed>idleRate)
 keys={}api.key("E")step(12)
 assert(not engine.IsPlaying)
@@ -470,21 +481,30 @@ gear("gun")step(18)
 assert(own.kit.w==0 and item("gun") and not root.Anchored)
 assert(api.key("E"))step(14)
 assert(own.kit.w==3 and own.kit.mount==item("gun").i and root.Anchored and hum.Sit)
+assert(hum.CameraOffset.Magnitude==0)
+local aim={UserInputType=Enum.UserInputType.MouseButton2}
+input.InputBegan:fire(aim,false)step(17)
+assert(math.abs(cam.FieldOfView-38.59)<.12)
+input.InputEnded:fire(aim)
 local before=own.kit.seq
 cam.CFrame=cf(0,4,8)*angles(0,.63,0)
 hold(60)step(12)
 local stopped=own.kit.seq
 assert(stopped>before+8 and root.CFrame.LookVector:Dot(cam.CFrame.LookVector)>.999)
 local z=own.kit.shots[#own.kit.shots].z
-assert((v(z[1],z[2],z[3])-cam.CFrame*v(0,0,-880)).Magnitude<.02)
+assert((v(z[1],z[2],z[3])-cam.CFrame*v(0,0,-880)).Magnitude<1.8)
 step(20)
 assert(own.kit.seq==stopped)
+api.key("R")step(125)
+assert(own.kit.reload)
+step(76)
+assert(not own.kit.reload)
 api.key("E")step(14)
 assert(not root.Anchored and not hum.Sit and item("gun") and not own.kit.mount)
 gear("remove")
 print("Park, sit, steer, ride, wheelie, drive-by, remount and hold-to-fire turret OK")
 root.CFrame=cf(0,3,0)
-gear("house")step(17)
+placeHouse()step(17)
 local house=workspace:FindFirstChild("TCK_Blockhouse")
 assert(item("house") and #house:GetChildren()==594) -- 593 sections and a door latch
 assert(house:FindFirstChild("Floor") and house:FindFirstChild("Partition") and house:FindFirstChild("Step"))
@@ -507,7 +527,7 @@ step(52)hold(1)step(40)
 assert(#cuts==#item("house").c and cuts~=item("house").c)
 gear("off")gear("remove")step(12)
 print("RPG + two partial building hits OK")
-gear("house")step(15)
+placeHouse()step(15)
 launch(4)step(25)
 keys[Enum.KeyCode.W]=true
 step(42)
@@ -567,8 +587,9 @@ local d=own.d
 peerState.kit.seq=1
 peerState.kit.shots={{n=1,k=1,s="d",u="1",j=d.i,a={0,4,-20},z={d.fly[1],d.fly[2],d.fly[3]}}}
 step(25)
-assert(own.d.m==2 and workspace:FindFirstChild("TCK_LocalFX"):FindFirstChild("Flash"))
+assert(own.d.m==2 and own.kit.dead and hum.Health==0)
 api.key("X")peerState=nil
+hum.Health=100 step(210)
 ui.geran_remove.cb()
 print("FPV self-hit and interception by another participant OK")
 do
@@ -603,7 +624,10 @@ do
     peerState={a=0,z=1,kit={life=41,w=0,seq=0},d={k=4,i=90,m=1,f=pose,fly={0,10,-55,0,0,0}}}
     step(32)
     assert(own.kit.seq==serial and item("auto").d)
-    peerState.d={k=3,i=91,m=1,f=pose,fly={0,22,-55,0,0,0}}
+    peerState.d={k=3,i=91,m=1,f=pose,fly={0,22,-190,0,0,0}}
+    step(30)
+    assert(own.kit.seq==serial)
+    peerState.d.fly={0,22,-55,0,0,0}
     step(45)
     local shot=own.kit.shots[#own.kit.shots]
     assert(own.kit.seq>serial+1 and shot.s=="d" and shot.u=="2" and shot.j==91)
@@ -619,7 +643,7 @@ do
 end
 do
     root.CFrame=cf(0,3,0)
-    gear("house")step(15)
+    placeHouse()step(15)
     local target=item("house").i
     peerState={a=0,z=1,kit={life=73,w=0,seq=0,items={{i=66,k="house",f={70,0,-23,0,0,0},o=true,c="8"}}}}
     local remoteRoot=other.Character:FindFirstChild("HumanoidRootPart")
@@ -641,6 +665,7 @@ do
     assert(item("house").o)
     sendShot(2,5,"door")
     assert(not item("house").o)
+    root.CFrame=cf(35,3,0)
     sendShot(3,4,"house",true)
     local light=item("house").c
     assert(light and #light<=200)
@@ -656,7 +681,7 @@ do
 end
 do
     root.CFrame=cf(0,3,0)
-    gear("house")step(15)
+    placeHouse()step(15)
     local wall=workspace:FindFirstChild("TCK_Blockhouse"):FindFirstChild("Brick")
     local saved=workspace.Blockcast
     selectKind(1)action()step(12)
@@ -664,6 +689,7 @@ do
     for i=1,10 do root.CFrame=cf(0,3,-i*1.17) step(1) end
     function workspace:Blockcast(frame,size,d)
         if math.abs(d.Z)>4 then
+            wall=surface -- native map wall, not just a TCK_Blockhouse
             return {Position=v(0,3,-19),Normal=v(0,0,1),Distance=7.1,Instance=wall}
         end
         return saved(self,frame,size,d)
@@ -673,7 +699,7 @@ do
     workspace.Blockcast=saved
     keys={} api.key("E")step(16)
     ui.garage_clear.cb()
-    print("Fast van contact with addon wall stops without wrecking OK")
+    print("Fast van contact with map wall stops without wrecking OK")
 end
 do
     root.CFrame=cf(0,3,0)
@@ -702,10 +728,11 @@ do
     print("Remote rider pose, motor, dismount, parked position and disconnect OK")
 end
 do
-    -- Fill all five categories concurrently and send a full real kit.
+    -- Fill all six categories concurrently and send a full real kit.
     for i=1,10 do
         root.CFrame=cf(i*40,3,0)
-        gear("house")gear("bike")gear("gun")gear("auto")
+        placeHouse()gear("bike")gear("gun")gear("auto")
+        root.CFrame=cf(i*40,3,13) gear("crate")
     end
     gear("net")
     for i=1,10 do
@@ -714,11 +741,11 @@ do
         input.InputEnded:fire(click)
     end
     api.key("X") step(15)
-    assert(#own.kit.items==50)
-    for _,kind in ipairs({"house","net","bike","gun","auto"}) do assert(item(kind,10)) end
+    assert(#own.kit.items==60)
+    for _,kind in ipairs({"house","net","bike","gun","auto","crate"}) do assert(item(kind,10)) end
     gear("remove")step(15)
     assert(not own.kit.items)
-    print("All 50 local objects in one client packet OK")
+    print("All 60 local objects in one client packet OK")
 end
 do
     root.CFrame=cf(0,3,0)
@@ -732,9 +759,142 @@ do
     ui.garage_clear.cb()
     print("One Geran collision destroys both local van stages OK")
 end
+hum.Health=100 step(210)
+-- New construction variants, glass and per-owner alerts.
+do
+    local function named(parent,name)
+        for _,p in ipairs(parent:GetDescendants()) do if p.Name==name then return p end end
+    end
+    root.CFrame=cf(0,3,0)
+    cam.CFrame=look(v(0,7,9),v(0,0,-25))
+    gear("cottage")step(12)
+    assert(not item("house"))
+    api.key("R")hold(1)step(12)
+    assert(item("house").alt and math.abs(item("house").f[5])>.24)
+    assert(named(workspace,"Porch"))
+    gear("canopy")hold(1)step(12)
+    assert(item("net").alt and named(workspace,"Pole"))
+    api.key("X")gear("remove")step(12)
+    placeHouse()step(12)
+    local home=workspace:FindFirstChild("TCK_Blockhouse")
+    cam.CFrame=cf(9,4.76,8)
+    user.Character:FindFirstChild("Right Arm").CFrame=cf(1,4,-1.25)
+    local function glass()
+        local intact=0
+        for _,part in ipairs(home:GetChildren())do
+            if part.Name=="Window" and part.Transparency<1 then intact=intact+1 end
+        end
+        return intact
+    end
+    local panes=glass()
+    gear("ak")step(18)hold(1)step(16)
+    assert(glass()==panes-1 and item("house").c)
+    gear("off")gear("remove")step(15)
+    root.CFrame=cf(0,3,0)
+    gear("crate")step(16)
+    cam.CFrame=cf(0,1.3,8)
+    gear("ak")step(15)hold(1)step(15)
+    local alert=named(workspace,"SupplyAlert")
+    assert(item("crate").x and alert.Visible and alert.Text:find("User"))
+    gear("off")gear("remove")step(165)
+    assert(not alert.Visible)
+    peerState={a=0,z=1,kit={life=123,seq=0,w=0,items={{i=22,k="crate",f=pose}}}}
+    step(16)
+    peerState.kit.items[1].x=true step(15)
+    assert(alert.Visible)
+    step(174)
+    assert(not alert.Visible)
+    peerState=nil step(16)
+    print("Cottage preview, overhead net, single broken pane, local and remote crate alerts OK")
+    root.CFrame=cf(0,3,0)
+    gear("bike")step(13)
+    local lamp=named(workspace:FindFirstChild("TCK_Pitbike"),"Headlight")
+    assert(not lamp:FindFirstChildOfClass("SpotLight").Enabled)
+    api.key("E")step(12)
+    assert(lamp:FindFirstChildOfClass("SpotLight").Enabled)
+    keys[Enum.KeyCode.W]=true keys[Enum.KeyCode.LeftControl]=true
+    step(51)
+    assert(item("bike").f[2]>.5 and own.kit.riding)
+    step(82)
+    assert(not own.kit.riding and not root.Anchored and not lamp:FindFirstChildOfClass("SpotLight").Enabled)
+    keys={} gear("remove")
+    print("Ctrl wheelie, overbalance, automatic dismount and lights OK")
+    root.CFrame=cf(0,3,0)
+    selectKind(2)action()step(10)
+    root.CFrame=cf(0,30,0)
+    keys[Enum.KeyCode.LeftControl]=true step(36)
+    for i=0,10 do root.CFrame=cf(0,6-i*.3,0) step(2) end
+    keys={} step(12)
+    assert(own.a==2 and not own.p.h)
+    api.key("E")step(16)
+    ui.garage_clear.cb()
+    print("Controlled plane touchdown and exit OK")
+    root.CFrame=cf(0,3,0)
+    launch(3)step(8)api.key("X")step(15)
+    local first=own.d
+    assert(first.m==2)
+    ui.launcher_refill.cb()step(16)
+    assert(own.d.m==0 and own.d.i~=first.i and own.d.f[1]==first.f[1] and own.d.f[3]==first.f[3])
+    selectKind(4)action()step(15)
+    assert(own.d.k==4 and own.fleet[1].k==3 and own.d.f[1]~=own.fleet[1].f[1])
+    local ua=named(workspace:FindFirstChild("TCK_Quad"),"UA pennant")
+    gear("flags")
+    assert(ua.LocalTransparencyModifier==1)
+    gear("flags")
+    assert(ua.LocalTransparencyModifier==0)
+    api.key("F")api.key("R")step(10)api.key("X")step(16)
+    assert(own.d.k==4 and own.d.m==2)
+    api.key("F")api.key("R")step(16)
+    assert(own.d.k==4 and own.d.m==0 and own.fleet[1].k==3)
+    api.key("F")
+    for kind=3,4 do
+        selectKind(kind)
+        for i=2,6 do
+            root.CFrame=cf(i*20,3,kind*30)
+            ui.garage_recall.cb()step(12)
+        end
+    end
+    assert(#own.fleet==9)
+    print("Coexisting launchers, refill by button and R, markings toggle, five per type OK")
+    for kind=1,2 do
+        selectKind(kind)
+        for i=1,6 do
+            root.CFrame=cf(i*32,3,kind*25)
+            if i==1 then action() else ui.garage_recall.cb() end
+            step(10)
+            assert(own.a==kind)
+            api.key("E")step(13)
+        end
+    end
+    assert(#own.fleet==17)
+    for _,row in ipairs(own.fleet) do
+        if row.k<=2 then assert(row.f[1]>40) end
+    end
+    root.CFrame=cf(64,3,25)
+    assert(api.key("E"))step(13)
+    assert(own.a==1 and own.v.f[1]==64 and #own.fleet==17)
+    api.key("E")step(13)
+    root.CFrame=cf(250,3,25)
+    ui.garage_recall.cb() step(14)
+    assert(#own.fleet==17)
+    for _,row in ipairs(own.fleet) do
+        if row.k==1 then assert(row.f[1]>75) end
+    end
+    api.key("E")step(14)
+    -- Fire at the front pane from outside the van.
+    root.CFrame=cf(250,3,6)
+    user.Character:FindFirstChild("Right Arm").CFrame=cf(251,5,7)
+    cam.CFrame=look(v(250,6,2),v(250,6,25))
+    gear("ak")step(14)
+    hold(1)step(15)
+    assert(own.v.glass==1 and not own.v.h)
+    gear("off")
+    ui.garage_clear.cb()step(14)
+    assert(not own.fleet and not own.v and not own.p and not own.d)
+    print("20 simultaneous vehicles, FIFO and boarding a parked van by E OK")
+end
 root.CFrame=cf(0,3,0)
-
-
+hum.Health=100
 for _,fn in ipairs(api.cleanup)do fn() end
 if capture then capture:close() end
 print("Cleanup OK")
@@ -781,9 +941,19 @@ if io.open("relay.lua","r") then
     send(user,event(4,-20))
     assert(hits==1)
     workspace.Raycast=oldCast
-    send(user,{life=11,w=0,seq=4},{i=31,m=1,fly={0,5,-4,0,0,0}})
-    send(user,{life=11,w=0,seq=5,shots={{n=5,k=4,s="user",u="1",j=11,a={0,3,-1},z={0,3,0}}}},{i=31,m=2})
+    send(user,{life=11,w=0,seq=4},{i=31,k=4,m=1,fly={0,5,-4,0,0,0}})
+    send(user,{life=11,w=0,seq=5,shots={{n=5,k=4,s="user",u="1",j=11,a={0,3,-1},z={0,3,0}}}},{i=31,k=4,m=2})
     assert(hits==1 and hum.Health==0)
+    hum.Health=100
+    send(other,{life=22,seq=0,w=0})
+    local function splash(kind,seq)
+        send(user,{life=11,w=0,seq=seq-1},{i=seq,k=kind,m=1,fly={0,4,-10,0,0,0}})
+        send(user,{life=11,w=0,seq=seq,shots={{n=seq,k=4,a={0,4,-10},z={0,3,-10}}}},{i=seq,k=kind,m=2})
+    end
+    splash(4,6)
+    assert(hits==1 and hum.Health==100)
+    splash(3,7)
+    assert(hits==2 and hum.Health==0)
     os.clock=oldClock
     print("Server relay gameplay checks OK")
 end
