@@ -172,8 +172,18 @@ local function json(x)
     for key,value in pairs(x) do out[#out+1]=json(key)..":"..json(value) end
     return "{"..table.concat(out,",").."}"
 end
-function http:JSONDecode(body)if #body>1000 then return dofile("glb.lua")end return assert(data[body])end
-function http:JSONEncode(t)local k=tostring(t)data[k]=t return k end
+function http:JSONDecode(body)
+    if data[body] then return data[body] end
+    if #body>1000 then return dofile("glb.lua") end
+    error("unrecognized packet")
+end
+function http:JSONEncode(t)
+    local kit=t.state and t.state.kit
+    local large=kit and (kit.compact or (kit.items and #kit.items>120))
+    local k=large and json(t) or tostring(t)
+    data[k]=t
+    return k
+end
 game={RunService=run,Players=players,UserInputService=input,HttpService=http,PlaceId=123,JobId=string.rep("a",36)}
 function game:GetService(k)return self[k]end
 function players:GetPlayerByUserId(id)return self[id]end
@@ -326,9 +336,13 @@ if arg[4]=="field" then
     fill("sack",25) fill("auto",10) fill("bike",10)
     fill("scout",2) fill("crate",1) fill("bird",1) fill("deck",1)
     items[119].ammo=7
+    fill("house",8,("abfe"):rep(295).."abc")
+    fill("flats",2,("e7"):rep(528).."0")
+    fill("net",25,("f0"):rep(35)) fill("net",25,("ff"):rep(35).."0",true)
+    fill("sack",25) fill("block",35,"e8")
     local encoded=b:compact(items)
-    assert(#items==120 and #encoded<16000)
-    if capture then capture:write(json({seq=0,state={a=0,z=1,kit={v=73,build=75,w=0,life=8,seq=0,compact=encoded}}}),"\n") end
+    assert(#items==240 and #encoded>16384 and #encoded<33000)
+    if capture then capture:write(json({seq=0,state={a=0,z=1,kit={v=73,build=76,w=0,life=8,seq=0,compact=encoded}}}),"\n") end
 end
 
 local addon=assert(loadfile("AXAHUB_TCK.lua","t",env))()
@@ -457,11 +471,24 @@ if arg[4]=="field" then
     local rifle=workspace:FindFirstChild("TCK_AK")
     cam.Focus=cf(0,4,7.5) step(6)
     assert(rifle.Parent.Name=="Hands" and hum.CameraOffset.X==0)
+    local receiver=rifle:FindFirstChild("Receiver")
+    assert(receiver:FindFirstChild("Eyecup") and receiver:FindFirstChild("Selector"))
+    api.key("Z") step(23)
+    local function aligned()
+        local eye=cam.CFrame:PointToObjectSpace(receiver.WorldPivot*v(0,.402,.34))
+        assert(math.abs(eye.X)<.001 and math.abs(eye.Y)<.001 and eye.Z<-.54,"scope axis missed")
+        assert(named("Optic").Visible and receiver:FindFirstChild("2x scope").LocalTransparencyModifier==1)
+    end
+    aligned()
+    hold(1) step(2) aligned()
+    api.key("Z") step(18)
+    assert(not named("Optic").Visible and receiver:FindFirstChild("2x scope").LocalTransparencyModifier==0)
     cam.CFrame=cf(0,4,9)*angles(.1,1.3,0)
     cam.Focus=cam.CFrame*cf(0,0,-.5)
     hold(1)
     local nozzle=rifle:FindFirstChild("Receiver").WorldPivot*v(0,.015,-1.687)
     assert(named("Bullet") and named("Glow") and named("Point of impact"))
+    assert(named("Smoke wisp") and named("Flash petal") and named("Case"))
     step(14)
     local start=own.kit.shots[#own.kit.shots].a
     assert((nozzle-v(start[1],start[2],start[3])).Magnitude<.015)
@@ -481,6 +508,9 @@ if arg[4]=="field" then
     cam.CFrame=cf(12,5,8)
     gear("rpg") step(14)
     assert(user.Character:FindFirstChild("РПГ"))
+    local launcher=workspace:FindFirstChild("TCK_RPG")
+    assert(launcher:FindFirstChild("Receiver"):FindFirstChild("Varnished slat"))
+    assert(launcher:FindFirstChild("Magazine"):FindFirstChild("Fuse cap"))
     local n=own.kit.seq
     for i=1,5 do hold(1) step(184) end
     hold(1) step(12)
@@ -493,15 +523,15 @@ if arg[4]=="field" then
     for _,kind in ipairs({"net","canopy"}) do
         gear(kind)
         api.key("T")
-        for i=0,25 do
-            local x,z=i%5*18-36,math.floor(i/5)*18-45
+        for i=0,50 do
+            local x,z=i%8*18-63,math.floor(i/8)*18-54
             cam.CFrame=look(v(x,7,z+12),v(x,0,z))
             hold(1)
         end
         api.key("X")
     end
     step(16)
-    assert(#own.kit.items==50 and item("net",25).alt==nil and item("net",26).alt)
+    assert(#own.kit.items==100 and item("net",50).alt==nil and item("net",51).alt and item("net",100).alt)
     reset()
     place("net",0,-10)
     place("net",0,-11)
@@ -536,6 +566,29 @@ if arg[4]=="field" then
     step(48)
     assert(item("block",3).f[2]==0 or item("block",3).c=="ff","unsupported block stayed in the air")
     reset()
+    -- Build 240 adjacent panels through the same input path as the UI.
+    -- The 241st placement must leave the first and last panels untouched.
+    gear("block") api.key("T")
+    for j=0,240 do
+        local x,z=j%20*3-30,math.floor(j/20)*3-42
+        cam.CFrame=look(v(x,7,z+12),v(x,0,z))
+        input.InputBegan:fire(click,false)
+        input.InputEnded:fire(click)
+    end
+    api.key("X") step(18)
+    local count,first,last=0,false,false
+    for _,obj in ipairs(workspace:GetChildren()) do
+        if obj.Name=="TCK_block" then
+            local at=obj.WorldPivot.Position
+            if (at-v(-30,0,-42)).Magnitude<.01 then first=true end
+            if (at-v(27,0,-9)).Magnitude<.01 then last=true end
+            count=count+1
+        end
+    end
+    assert(count==240 and first and last,"wrong panel cap "..count)
+    assert(own.kit.compact and #own.kit.compact==240*36 or own.kit.items and #own.kit.items==240)
+    print("240 panels through the placement UI, 241st refused, layout delivered")
+    reset()
     placeHouse() step(12)
     local hatch=named("Hatch")
     root.CFrame=hatch.CFrame*cf(0,-5,0)
@@ -559,11 +612,21 @@ if arg[4]=="field" then
     workspace.Raycast=cast
     reset()
     place("battery",0,-6)
+    local truck=named("TCK_battery")
+    assert(truck:FindFirstChild("Cab").Size.X>8 and truck:FindFirstChild("Cab").Size.Y<.5)
+    assert(truck:FindFirstChild("Cushion") and truck:FindFirstChild("Steering wheel"))
     assert(api.key("E")) step(8)
     assert(cam.CameraType==Enum.CameraType.Scriptable and named("Magazine"))
+    local seated=truck.WorldPivot:PointToObjectSpace(root.Position)
+    assert((seated-v(-1.03,3.08,-2.16)*1.65).Magnitude<.01)
+    local rack=truck:FindFirstChild("Rails")
+    assert((rack.WorldPivot.Position-truck.WorldPivot*(v(0,4.76,2.13)*1.65)).Magnitude<.01)
     input.mouse=v(1170,540) hold(1) input.mouse=nil
     api.key("R") step(14)
     assert(item("battery").ammo==15 and own.kit.shots[1].arc>0)
+    local shot=own.kit.shots[1].a
+    local departure=rack.WorldPivot:PointToObjectSpace(v(shot[1],shot[2],shot[3]))
+    assert((departure-v(3.5*.57,-.29,-4.33)*1.65).Magnitude<.02,"rocket did not leave the rail")
     step(22) assert(item("battery").ammo==15)
     assert(named("Tread") and named("Wiper") and named("Mirror"))
     api.key("Z") step(14) assert(cam.CFrame.Position.Y>400)
@@ -572,6 +635,9 @@ if arg[4]=="field" then
     api.key("C") keys[Enum.KeyCode.W]=true keys[Enum.KeyCode.A]=true step(32)
     assert(item("battery").f[3]<-8 and math.abs(item("battery").f[5])>.01)
     assert(cam.CFrame.Position.Y<30 and root.Position.Z< -8)
+    assert((rack.WorldPivot.Position-truck.WorldPivot*(v(0,4.76,2.13)*1.65)).Magnitude<.01)
+    local wheel=truck.WorldPivot:PointToObjectSpace(truck:FindFirstChild("Wheel").WorldPivot.Position)
+    assert(math.abs(math.abs(wheel.X)-2.39*1.65)<.01 and math.abs(wheel.Y-1.17*1.65)<.01)
     api.key("R") step(12) assert(item("battery").ammo==15)
     keys={} api.key("C") step(16) assert(cam.CFrame.Position.Y>550)
     api.key("X") assert(not root.Anchored)
@@ -670,7 +736,7 @@ if arg[4]=="field" then
     api.key("E") reset()
     place("bird",0,-5) assert(not item("bird"))
     place("deck",0,-5) place("bird",0,-5)
-    assert(item("bird").ammo==7 and item("deck") and own.kit.build==75)
+    assert(item("bird").ammo==7 and item("deck") and own.kit.build==76)
     local craft=named("TCK_bird")
     local function caps()
         local full,total=0,0
@@ -909,6 +975,10 @@ assert((grip.Position-arm.CFrame*v(0,-.38,0)).Magnitude<.04)
 assert(workspace:FindFirstChild("TCK_Instruments").IgnoreGuiInset)
 assert(workspace:FindFirstChild("TCK_AK") and own.kit.w==1)
 assert(hum.CameraOffset.X>1.5)
+api.key("Z")step(22)
+assert(user.CameraMode==Enum.CameraMode.LockFirstPerson and weapon.Parent.Name=="Hands")
+api.key("Z")step(22)
+assert(user.CameraMode==Enum.CameraMode.Classic and weapon.Parent==workspace)
 api.key("C")api.key("Z")step(22)
 assert(user.CameraMode==Enum.CameraMode.LockFirstPerson and math.abs(cam.FieldOfView-38.59)<.12)
 assert(hum.CameraOffset.X<.01)

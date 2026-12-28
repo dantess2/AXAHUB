@@ -117,7 +117,7 @@ local function combat(player,c,state,now)
 end
 
 bridge.OnServerInvoke=function(player,body)
-    if type(body)~="string" or #body>16384 then return end
+    if type(body)~="string" or #body>40960 then return end
     local now=os.clock()
     local c=clients[player]
     local prev=lastInput[player]
@@ -125,6 +125,8 @@ bridge.OnServerInvoke=function(player,body)
     if not ok or type(m)~="table" or m.sync~=true or type(m.sid)~="string" or #m.sid>40 or #m.sid<32
         or type(m.seq)~="number" or m.seq%1~=0 or m.seq<1 or m.seq>2147483647
         or (m.leave~=true and type(m.state)~="table") then return end
+    if #body>16384 and not (type(m.state)=="table" and type(m.state.kit)=="table"
+        and m.state.kit.v==73 and m.state.kit.build==76) then return end
     -- A delayed invocation cannot rejoin a departed session or stop a newer one.
     if prev and prev.sid==m.sid and m.seq<=prev.seq then return end
     if m.leave==true and (not c or c.source~=m.sid) then return end
@@ -171,7 +173,7 @@ while bridge.Parent do
         local ok,result=pcall(function()
             return Http:PostAsync(url,Http:JSONEncode({room=room,rows=batch}),Enum.HttpContentType.ApplicationJson)
         end)
-        if ok and type(result)=="string" and #result<600000 then
+        if ok and type(result)=="string" and #result<2097152 then
             reply,lastOK,delay=result,os.clock(),.19
             for player,c in pairs(sending) do
                 if clients[player]==c and c.leave and not c.dirty then clients[player]=nil end

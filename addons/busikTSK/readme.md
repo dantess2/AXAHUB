@@ -1,10 +1,18 @@
 ## RU
 
-**busikTSK 7.5** · Бусик ТЦК, Потужнолёт, Герань, FPV и Little Bird
+**busikTSK 7.6** · Бусик ТЦК, Потужнолёт, Герань, FPV и Little Bird
 
-Включи аддон и выбери модель в меню «Транспорт». Нажми на превью, чтобы сменить ракурс. **H** открывает меню AXAHUB. Версия 7.5 видна в заголовке «Снаряжение и объекты».
+Включи аддон и выбери модель в меню «Транспорт». Нажми на превью, чтобы сменить ракурс. **H** открывает меню AXAHUB. Версия 7.6 видна в заголовке «Снаряжение и объекты».
 
-### Быстрый старт 7.5
+### Быстрый старт 7.6
+
+**Что изменилось в 7.6**
+
+- Для прицеливания из АК удерживай **ПКМ** или нажми **Z**. При увеличении 2× камера смотрит через центр окуляра из обоих режимов. Отпусти ПКМ или повторно нажми Z, чтобы вернуть предыдущий вид.
+- У АК появились ламинированные накладки, штампованный магазин и полый окуляр. У РПГ обновлены деревянный кожух, оптика, рукоятки и снаряд. При стрельбе видны вспышка, дым, вылет гильз у АК и искры на металле. Звук идёт от места выстрела.
+- «Катюша» стала на 65% крупнее. В кабине есть сиденья, руль и приборы. Радиус поворота, камера и положение водителя меняются вместе с машиной.
+- Общий лимит строительства вырос до **240 объектов**. Вертикальные сетки и навесы занимают разные квоты по **50**. Для передачи самых больших построек с повреждениями обнови также модуль общего гаража в своей сборке.
+
 
 В меню «Снаряжение и объекты» выбери постройку. Мышь перемещает макет, **Q / R** поворачивают его на 15°, **Shift + Q / R** на 1°, **T** сбрасывает угол. Угол запоминается отдельно для каждого типа. **ЛКМ** подтверждает зелёный макет, **X** завершает серию. **E** использует ближайший объект. Место и угол можно выбрать также для ящика и обеих зениток.
 
@@ -24,7 +32,7 @@
 
 Корпус Little Bird выдерживает 12 попаданий зенитки или 39 попаданий АК. Следующее попадание уничтожает машину. Попадание из АК через лобовое стекло в пилота сразу выводит его из игры аддона. После уничтожения новый вертолёт доступен через 120 секунд. Для отключения задержки все участники комнаты должны включить «Без КД». В одиночной игре достаточно своего переключателя.
 
-### Постройки и повреждения в 7.5
+### Постройки и повреждения в 7.6
 
 - **Блок дома** и **Перекрытие** ставятся серией. Наведи курсор на верхнюю грань, чтобы нарастить стену. Боковая грань продолжает ряд, лицевая и тыльная добавляют второй слой. Блок и плита занимают по одному месту в гараже. Каждая панель делится на восемь секций. Удаление последней опоры обрушивает ряд.
 - Дома в **1, 2 и 5 этажей** имеют комнаты, окна, дверь, лестницу и люк. **E** открывает дверь или люк. У пятиэтажки лестничные пролёты меняют направление на каждом этаже. У старых домов панели теперь делятся на восемь секций вместо четырёх. Стекло, отделка и лестницы не удерживают крышу.
@@ -34,18 +42,18 @@
 
 ### Общий гараж
 
-В 7.5 взрывы РПГ и дронов повреждают стены и сетки даже при попадании в землю рядом с ними. Урон рассчитывается по расстоянию до каждой секции. Владелец передаёт всем результат. До шести последних взрывов повторно отправляются в течение 4,5 секунды. Повторное подтверждение одного взрыва не добавляет урона. При длительном обрыве связи попадание всё ещё может потеряться.
+В 7.6 взрывы РПГ и дронов повреждают стены и сетки даже при попадании в землю рядом с ними. Урон рассчитывается по расстоянию до каждой секции. Владелец передаёт всем результат. До шести последних взрывов повторно отправляются в течение 4,5 секунды. Повторное подтверждение одного взрыва не добавляет урона. При длительном обрыве связи попадание всё ещё может потеряться.
 
-При движении через WS или HTTP клиент повторно использует подтверждённые списки неподвижных объектов. Если у вас встроенный busikTSK, запускайте сборку хаба с версией 7.5 в заголовке снаряжения. Старая встроенная копия автоматически с GitHub не обновляется.
+При движении через WS или HTTP клиент повторно использует подтверждённые списки неподвижных объектов. Если у вас встроенный busikTSK, запускайте сборку хаба с версией 7.6 в заголовке снаряжения. Старая встроенная копия автоматически с GitHub не обновляется.
 
-1. У обоих игроков должны быть AXAHUB с поддержкой Garage 7.5 и аддон 7.5. Зайдите в один экземпляр игры Roblox.
+1. У обоих игроков должны быть AXAHUB с поддержкой Garage 7.6 и аддон 7.6. Зайдите в один экземпляр игры Roblox.
 2. Запустите busikTSK. В разделе транспорта нажмите **Синхронизация · ВЫКЛ**. У каждого должна появиться надпись **Синхронизация · ВКЛ**. Дождитесь **Общий гараж · 2 в сети** или большего числа.
 3. Проверьте постройку дома, открытие двери по **E** и повреждение стены из РПГ. Повреждения видны и тем, кто подключился позже. Постройки и техника загружаются постепенно, чтобы снизить нагрузку при входе.
 4. Нажмите кнопку ещё раз для выхода. Свои объекты останутся локально, чужие исчезнут. При повторном включении вернётся текущая сцена. После перезапуска аддона синхронизация выключена.
 
 Если написано **нужен хаб с Garage 7.1**, старая сборка хаба не передаёт аддону комнату или сетевой канал. Обновите сам хаб. Для своей игры доступен также серверный модуль.
 
-Игроки с версией 7.5 на одном сервере Roblox видят технику друг друга, установку и стартовую площадку, полёты, фары, форму, парашюты, попадания и обломки. В общей сцене также видны оружие, прицеливание, стрельба, перезарядка, питбайк, зенитка и повреждённые постройки. Версия 7.1 подключается к той же комнате, но у неё нет повторной отправки подтверждений взрыва. Версии до 7.1 используют отдельную комнату. Для совместной игры обновите аддон у всех.
+Игроки с версией 7.6 на одном сервере Roblox видят технику друг друга, установку и стартовую площадку, полёты, фары, форму, парашюты, попадания и обломки. В общей сцене также видны оружие, прицеливание, стрельба, перезарядка, питбайк, зенитка и повреждённые постройки. Версия 7.1 подключается к той же комнате, но у неё нет повторной отправки подтверждений взрыва. Версии до 7.1 используют отдельную комнату. Для совместной игры обновите аддон у всех.
 
 **Попадания по игрокам.** Близкий взрыв поражает участников, включая оператора. Радиус FPV равен 6 студов (около 1,7 м), Герани — 16 студов (около 4,5 м). При поражении собственным дроном аддон запрашивает сброс своего персонажа. Если игра не применяет локальный сброс, в аддоне остаётся падение на пять секунд. Для подтверждённого сброса и урона другим участникам в своей игре установи обновлённый [серверный модуль](../../server/busikTSK/GarageRelay.server.lua) и разреши HTTP. Игроки без аддона и здания самой карты не разрушаются аддоном.
 
@@ -73,7 +81,7 @@
 | Действие | Управление |
 | --- | --- |
 | АК | **1** или кнопка АК. Если хост поддерживает предметы Roblox, АК также появится в рюкзаке после первого выбора. Зажми **ЛКМ** для очереди. В магазине 30 патронов, число магазинов не ограничено. **R** меняет магазин, пустой меняется автоматически. |
-| Прицел и камера | **C** переключает вид. В первом лице АК и руки рисуются отдельно от персонажа. **ПКМ / Z** дают увеличение 2×, в третьем лице камера слегка приближается без оптики. У очереди небольшой разброс. Счётчик и ход перезарядки видны справа снизу. **X** убирает оружие. |
+| Прицел и камера | **C** переключает вид. В первом лице АК и руки рисуются отдельно от персонажа. **ПКМ / Z** дают увеличение 2× через оптику и временно включают вид от первого лица. У очереди небольшой разброс. Счётчик и ход перезарядки видны справа снизу. **X** убирает оружие. |
 | РПГ | **2** или «Выдать РПГ» добавляет предмет в рюкзак, если он доступен. Пять выстрелов, 4,5 секунды между ними. Для пополнения нажми **E** у своего ящика. Смена оружия сохраняет боезапас и остаток перезарядки. |
 | Зенитка | Поставь установку и нажми **E** рядом. Поворачивай камеру и удерживай **ЛКМ** для непрерывного огня. **ПКМ / Z** дают 2×. Магазин на 60 патронов закреплён за установкой. **R** перезаряжает за 4,65 с, у АК за 1,52 с. **E** позволяет отойти и занять место снова. |
 | Автозенитка | Сама сопровождает FPV и Герани в радиусе 50 м, включая свои. Огонь возможен при прямой видимости выше 10 студов над поверхностью. С ростом дальности растёт разброс. Низкий FPV пройдёт под зоной огня. |
@@ -83,9 +91,9 @@
 | Ящик припасов | Над целым ящиком виден ник. **E** у собственного ящика пополняет АК и РПГ. При разрушении участники видят уведомление. |
 | Удаление | Наведи курсор на свой объект и нажми **Delete**. При заблокированном курсоре наведи центр экрана. «Убрать объекты» очищает все свои постройки. |
 
-На игрока доступно по **25** вертикальных сеток и навесов, 25 мешков, 10 домов суммарно, в том числе до двух пятиэтажек, по 10 питбайков и зениток каждого типа. Максимум 2 разведчика, 2 радара и 2 «Катюши», одна площадка, один вертолёт и один ящик припасов. Общий предел составляет 120 объектов на участника.
+На игрока доступно по **50** вертикальных сеток и навесов, 50 мешков, 20 баррикад, 12 фонарей, 8 вышек, 20 домов суммарно, в том числе до четырёх пятиэтажек, по 10 питбайков и зениток каждого типа. Максимум 2 разведчика, 2 радара и 2 «Катюши», одна площадка, один вертолёт и один ящик припасов. Общий предел составляет 240 объектов на участника.
 
-Питбайк и обе зенитки разрушаются при близком взрыве. Радиус повреждения дома в студах составляет 1,15 для FPV, 3,45 для РПГ и 5,4 для Герани. Оторванные от основания секции обрушиваются. Для одинакового вида сцены установи 7.5 у всех игроков. На слабых устройствах большое число домов может снизить частоту кадров.
+Питбайк и обе зенитки разрушаются при близком взрыве. Радиус повреждения дома в студах составляет 1,15 для FPV, 3,45 для РПГ и 5,4 для Герани. Оторванные от основания секции обрушиваются. Для одинакового вида сцены установи 7.6 у всех игроков. На слабых устройствах большое число домов может снизить частоту кадров.
 
 ### Герань и FPV
 
@@ -105,25 +113,25 @@
 
 ## EN
 
-**busikTSK 7.5** · Van, barrel biplane, Geran, FPV and Little Bird
+**busikTSK 7.6** · Van, barrel biplane, Geran, FPV and Little Bird
 
-Choose a vehicle and tap the preview to change the angle. **H** opens AXAHUB. The equipment header shows 7.5. Toggle Marked / Plain to hide insignia on your screen. The setting is saved.
+Choose a vehicle and tap the preview to change the angle. **H** opens AXAHUB. The equipment header shows 7.6. Toggle Marked / Plain to hide insignia on your screen. The setting is saved.
 
 ### New controls
 
-- **Construction** — Click to place, Q/R rotates by 15°, Shift + Q/R by 1°, T resets and X ends a series. Snap wall blocks and slabs to the top, side or back of another panel to extend a row, build a second layer or add a floor. A panel occupies one of 120 prop slots and has eight breakable sections. Unsupported rows fall. E operates doors and roof hatches.
+- **Construction** — Click to place, Q/R rotates by 15°, Shift + Q/R by 1°, T resets and X ends a series. Snap wall blocks and slabs to the top, side or back of another panel to extend a row, build a second layer or add a floor. A panel occupies one of 240 prop slots and has eight breakable sections. Unsupported rows fall. E operates doors and roof hatches.
 - **Scouts** — E launches, B or N reconnects from the ground, X leaves the aircraft hovering. Fly with WASD, mouse, Space and left Ctrl. T switches to white-hot imaging with a dark background and short motion trails. Signal quality drops with distance and obstructions. Z cycles 1–8×. M or LMB marks any visible player on the server, including those outside the garage. Both launched scouts track that target. The marker clears once neither has sight of it. Automatic AA ignores scouts. Nearby players hear the rotors change pitch in flight. The camera adds wind noise and cues for zoom, thermal mode and marking. Use Addon volume to adjust these sounds.
 - **Radar** — E connects or disconnects. The beam sweeps every four seconds. A red exclamation point at a manned turret requires a visible contact at both the radar and the gun.
-- **Katyusha** — E opens the map. C switches between map and driving. Use WASD to drive and Space to brake. In map mode WASD pans, Z cycles heights and the wheel or minus/equals keys adjust zoom. LMB selects a point and R launches one rocket. Driving clears the selected point. X or E exits.
+- **Katyusha** — The truck is 65% larger and has a hollow cab, seats, steering wheel and gauges. E opens the map. C switches between map and driving. Use WASD to drive and Space to brake. In map mode WASD pans, Z cycles heights and the wheel or minus/equals keys adjust zoom. LMB selects a point and R launches one rocket. Driving clears the selected point. X or E exits.
 - **Damage and feedback** — Biplane wing and engine damage affects handling and thrust. Watch for moving rounds, impact debris, the expanding contact ring and the hit marker. The FPV has a larger underslung payload.
 - **Little Bird** — Place a helipad, then place the helicopter on its centre. E boards. Fly with WASD, mouse, Space and left Ctrl. C changes view. Press 1 or R to arm and click or hold LMB once airborne. Land and exit with E. Use E by the pad's crate to load one rocket every 15 seconds up to **7**. The aircraft is 40% larger. The cockpit shows airspeed on the left, height above ground on the right and loaded rockets in the centre. Taking off stops service. The hull takes 13 AA or 40 rifle hits. A rifle shot through the windshield into the pilot eliminates them. Replacement takes 120 seconds unless every participant enables No CD.
 ### Shared garage
 
-Use an AXAHUB build with Garage 7.5 and the 7.5 addon on both devices. Join the same Roblox server. Each player must click **Sync · OFF** under Vehicle. Wait for **Shared garage · 2 online** or more. Check the same house and door on both screens. Damage is restored on late join. Models appear over multiple frames to reduce stalls. Turn sync off to remove remote objects and keep your own locally. It starts off each time the addon loads. Version 7.1 shares the room but lacks impact retries. Earlier builds use separate rooms. If the host reports that a Garage 7.1 hub is required, update the hub too.
+Use an AXAHUB build with Garage 7.6 and the 7.6 addon on both devices. Join the same Roblox server. Each player must click **Sync · OFF** under Vehicle. Wait for **Shared garage · 2 online** or more. Check the same house and door on both screens. Damage is restored on late join. Models appear over multiple frames to reduce stalls. Turn sync off to remove remote objects and keep your own locally. It starts off each time the addon loads. Version 7.1 shares the room but lacks impact retries. Earlier builds use separate rooms. If the host reports that a Garage 7.1 hub is required, update the hub too.
 
-RPG and drone splash reaches nearby walls and nets. The owner shares the resulting damage. Up to six recent structural impacts are retried for 4.5 seconds and deduplicated. During motion, direct WS and HTTP connections reuse acknowledged object lists. Bundled copies require an updated host with 7.5 in the equipment header.
+RPG and drone splash reaches nearby walls and nets. The owner shares the resulting damage. Up to six recent structural impacts are retried for 4.5 seconds and deduplicated. During motion, direct WS and HTTP connections reuse acknowledged object lists. Bundled copies require an updated host with 7.6 in the equipment header.
 
-Players running 7.5 on the same Roblox server share vehicles, lights, launch pads, flights, uniforms, parachutes, impacts and wrecks. Equipment, shots, reloads, bike poses, the turret and damaged structures are also shared. Update all participants for these features. A nearby blast affects the operator and other participants within 6 studs for FPV or 16 for Geran. A hit by your own drone requests a character reset. If local reset is unavailable, the addon shows a five-second elimination. Server-confirmed resets and damage require the updated server script installed in your own experience with HTTP enabled. Players outside the addon and native map structures are excluded.
+Players running 7.6 on the same Roblox server share vehicles, lights, launch pads, flights, uniforms, parachutes, impacts and wrecks. Equipment, shots, reloads, bike poses, the turret and damaged structures are also shared. Update all participants for these features. A nearby blast affects the operator and other participants within 6 studs for FPV or 16 for Geran. A hit by your own drone requests a character reset. If local reset is unavailable, the addon shows a five-second elimination. Server-confirmed resets and damage require the updated server script installed in your own experience with HTTP enabled. Players outside the addon and native map structures are excluded.
 
 **Shared garage · N online** includes you. WS uses WebSocket and HTTP uses snapshots. Joining loads the current scene. **Local** means sharing is unavailable or reconnecting. The host must expose WebSocket, HTTP or the optional [server relay](../../server/busikTSK/GarageRelay.server.lua). An empty JobId disables networking. [Test Cloudflare in your browser](https://axahub-garage-v4.moseevskihnikita0.workers.dev/check) separately from the in-game connection.
 
@@ -143,15 +151,15 @@ Rooms have up to 32 participants. Cloudflare receives the game, server and playe
 
 Choose the item in the garage and close the menu with H. Aim at screen centre. Touch controls appear when applicable.
 
-- **1 / AK** equips the rifle and adds a local Tool where supported. The reticle uses the viewport centre. Cover in front of the barrel still blocks shots. Hold LMB for bursts with slight spread. RMB or Z gives 2× in first person or mild zoom without optics in third person. Bullets break house and van windows. R reloads a 30-round magazine with unlimited replacements. Empty magazines reload automatically. C switches between first person and over-the-shoulder view. X holsters.
-- **2 / RPG** adds the launcher to the backpack where available. Five rounds with a 4.5 second reload. Press E at your own supply crate to restock.
+- **1 / AK** equips the rifle and adds a local Tool where supported. The reticle uses the viewport centre. Cover in front of the barrel still blocks shots. Hold LMB for bursts with slight spread. Hold RMB or toggle Z to look through the 2× optic from either view. Releasing aim restores your previous camera. The rifle has a laminated stock, a ribbed magazine and an open eyecup. Bullets break house and van windows. R reloads a 30-round magazine with unlimited replacements. Empty magazines reload automatically. C switches between first person and over-the-shoulder view. X holsters.
+- **2 / RPG** adds the launcher to the backpack where available. The model has a slatted heat shield, a separate optic and a banded round. Shot audio is spatial. Muzzle flashes, smoke, ejected rifle cases and surface-dependent impacts are animated locally. Five rounds with a 4.5 second reload. Press E at your own supply crate to restock.
 - **AA turret** uses the placement preview. Use E to sit or leave, aim with the camera and hold LMB for continuous fire. RMB or Z zooms 2×. The 60-round magazine takes 4.65 s to reload with R. Ammo and reload progress appear at the bottom right.
 - **Radar AA** tracks visible drones including your own within 50 metres. Only targets more than 10 studs above a surface are eligible.
 - **Pit bike** parks ahead. E mounts or dismounts. W/S accelerates, brakes or reverses. A/D steers. Hold Ctrl at speed to wheelie. Release before 2.65 s to avoid falling. The bike stays parked with lights off when you leave it. Nearby explosions destroy bikes and either turret.
 - **House** offers a cottage, a two-storey home and a five-storey building with alternating stair flights. Up to two of your ten buildings can have five storeys. Glass and trim cannot support the roof.
 - **Vertical net** and **overhead net** can be placed on roofs. A blast cuts individual strands. A large enough hole lets a drone through. FPV structural damage radius is 1.15 studs. RPG and Geran use 3.45 and 5.4 studs respectively.
 - **Supply crate** destruction displays its owner’s name to addon users in the same server.
-- **Delete** removes your own targeted object. Limits include 25 of each net, 25 sandbags, 10 houses across designs, two scouts, one supply crate, one helipad and one helicopter. Maximum 120 props per participant. Up to five vans, five biplanes, five FPV pads and five Geran launchers are available separately.
+- **Delete** removes your own targeted object. Limits include 50 of each net, 50 sandbags, 20 barricades, 12 lamps, eight towers, 20 houses across designs (up to four five-storey buildings), two scouts, one supply crate, one helipad and one helicopter. Maximum 240 props per participant. Up to five vans, five biplanes, five FPV pads and five Geran launchers are available separately.
 
 Collision detection depends on loaded scenery. Movement and sound depend on experience permissions. The van falls back to built-in geometry if the GLB is unavailable.
 

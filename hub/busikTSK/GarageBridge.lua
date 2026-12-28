@@ -8,9 +8,11 @@ return function(game, player, performHttp, record, openSocket)
     local domain="axahub-garage-v4.moseevskihnikita0.workers.dev/v4/sync/"
     local garage={Room=room}
     local function checked(body)
-        if type(body)~="string" or #body>16384 then return end
+        if type(body)~="string" or #body>40960 then return end
         local ok,m=pcall(http.JSONDecode,http,body)
         if not ok or type(m)~="table" or m.sync~=true or m.uid~=uid then return end
+        if #body>16384 and not (type(m.state)=="table" and type(m.state.kit)=="table"
+            and m.state.kit.v==73 and m.state.kit.build==76) then return end
         if type(m.seq)~="number" or m.seq<1 or m.seq%1~=0 then return end
         return m
     end

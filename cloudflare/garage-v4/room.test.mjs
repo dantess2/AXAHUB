@@ -488,3 +488,42 @@ test("7.5 validates dense masks, plane wear, object counts and old receivers",()
   }
   assert.deepEqual(newSocket.sent.peers[0].state.kit.items,items);
 });
+
+test("7.6 doubles construction, preserves gear and old clients' limits",()=>{
+  const rows=(k,n,id=1,extra={})=>Array.from({length:n},(_,i)=>({k,i:id+i,f:frame,...extra}));
+  const state=(items,build=76)=>fieldKit(items,{build});
+  for(const [k,n] of Object.entries({block:240,slab:240,net:50,sack:50,house:20,flats:4,
+      barricade:20,tower:8,lamp:12,gun:10,auto:10,battery:2,bird:1,deck:1,scout:2})){
+    assert.ok(clean(state(rows(k,n))),k);
+    assert.equal(clean(state(rows(k,n+1))),null,k);
+  }
+  const both=[...rows("net",50),...rows("net",50,51,{alt:true})];
+  assert.ok(clean(state(both)));
+  assert.equal(clean(state([...both,...rows("net",1,101,{alt:true})])),null);
+  assert.equal(clean(state([...rows("house",17),...rows("flats",4,18)])),null);
+  assert.equal(clean(state([...both,...rows("block",141,101)])),null);
+  assert.equal(clean(state(rows("net",26),75)),null);
+  assert.equal(clean(state(rows("slab",121),75)),null);
+  assert.equal(clean(state(rows("net",50),77)),null);
+  for(const k of ["bridge","wall","ramp"])assert.equal(clean(state(rows(k,1))),null);
+});
+test("7.6 large snapshots pass HTTP, batch, WS and late join with bounded size",async()=>{
+  const g=new Garage({getWebSockets:()=>[]});
+  const env={ROOMS:{getByName:()=>({fetch:(u,init)=>g.fetch(new Request(u,init))})}};
+  const room="0:"+"e".repeat(32);
+  const items=Array.from({length:240},(_,i)=>({i:i+1,k:i<100?"net":"block",f:frame,
+    ...(i<100?{alt:i>=50,c:"a".repeat(71)}:{c:"aa"})}));
+  const data=uid=>({...synced(uid,fieldKit(items,{build:76}),1),room});
+  const post=(route,m)=>worker.fetch(new Request("https://example/v4/sync/"+route,
+    {method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(m)}),env);
+  assert.ok(JSON.stringify(data("1")).length>16384);
+  assert.equal((await post("state",data("1"))).status,200);
+  assert.equal((await post("batch",{room,rows:[data("2")]})).status,200);
+  const socket=ws();socket.a={sync:true,room};
+  g.webSocketMessage(socket,JSON.stringify(data("3")));
+  const late=await post("state",{...synced("4",fieldKit([],{build:76}),1),room});
+  const rows=(await late.json()).peers.filter(p=>p.uid!=="4");
+  assert.equal(rows.length,3);
+  assert.ok(rows.every(p=>p.state.kit.items.length===240 && p.state.kit.items[49].c.length===71));
+  assert.equal((await post("state",{...data("5"),extra:"!".repeat(40960)})).status,400);
+});

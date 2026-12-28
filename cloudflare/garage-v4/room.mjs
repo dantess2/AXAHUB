@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 
 // Ephemeral, per-instance cosmetic state. No chat, assets, code or license keys.
-const TTL = 18000, CAP = 32, LIMIT = 16384;
+const TTL = 18000, CAP = 32, LIMIT = 40960, CLASSIC = 16384;
 const json = (body,status=200) => Response.json(body,{status,headers:{"Cache-Control":"no-store"}});
 const fail = (error,status=400) => json({error},status);
 const uid = s => typeof s==="string" && /^[1-9]\d{0,15}$/.test(s);
@@ -21,9 +21,11 @@ const codes={b:"bike",a:"auto",g:"gun",h:"house",n:"net",c:"crate",s:"scout",f:"
   k:"battery",e:"flats",u:"block",y:"slab",w:"wall",p:"sack",r:"scope",l:"lamp",t:"tower",j:"bridge",m:"ramp",v:"barricade"};
 const added=["block","slab","flats"];
 const structures=["net","house",...added];
+const construction=new Set([...structures,"sack","barricade","lamp","tower"]);
+const budget=m=>m?.sync===true && m.state?.kit?.v===73 && m.state.kit.build===76 ? LIMIT : CLASSIC;
 const masks={house:1183,flats:1057,net:71,block:2,slab:2};
-function expand(data){
-  if(typeof data!=="string"||!data.length||data.length>LIMIT)return null;
+function expand(data,large){
+  if(typeof data!=="string"||!data.length||data.length>(large?LIMIT:CLASSIC))return null;
   let i=0;
   const items=[];
   function read(width){
@@ -37,7 +39,7 @@ function expand(data){
   }
   try{
     while(i<data.length){
-      if(items.length>=120)return null;
+      if(items.length>=(large?240:120))return null;
       const k=codes[data[i++]];
       if(!k)return null;
       const o={k,i:read(5)},flags=read(1);
@@ -70,11 +72,11 @@ function cleanKit(k){
   if(modern){
     // Retain the 7.3 layout tag for mixed rooms (house masks use this tag).
     item.v=73;
-    if(k.build===74||k.build===75)item.build=k.build;
+    if(k.build===74||k.build===75||k.build===76)item.build=k.build;
     if(k.skip===true)item.skip=true;
     if(k.compact!==undefined){
       if(k.items!==undefined)return null;
-      const items=expand(k.compact);
+      const items=expand(k.compact,item.build===76);
       if(!items)return null;
       k={...k,items};
     }
@@ -100,25 +102,25 @@ function cleanKit(k){
     item[name]={i:p.i,f:p.f,cut:p.cut};
   }
   if(k.items){
-    if(!Array.isArray(k.items)||k.items.length>(modern?120:60))return null;
+    if(!Array.isArray(k.items)||k.items.length>(item.build===76?240:modern?120:60))return null;
     const ids=new Map(), counts=new Map();
     item.items=[];
     for(const o of k.items){
       if(!o||!int(o.i)||ids.has(o.i)||!pose(o.f)||typeof o.k!=="string"||!(modern?Object.hasOwn(limits,o.k):legacy.includes(o.k)))return null;
-      if(added.includes(o.k)&&item.build!==75)return null;
-      if(item.build===75&&["bridge","ramp","wall"].includes(o.k))return null;
+      if(added.includes(o.k)&&!(item.build>=75))return null;
+      if(item.build>=75&&["bridge","ramp","wall"].includes(o.k))return null;
       const key=modern && o.k==="net" && o.alt===true?"canopy":o.k;
       const n=(counts.get(key)||0)+1;
-      if(n>(modern?limits[o.k]:10))return null;
+      if(n>(modern?limits[o.k]*(item.build===76&&construction.has(o.k)?2:1):10))return null;
       ids.set(o.i,o.k);counts.set(key,n);
-      if((counts.get("house")||0)+(counts.get("flats")||0)>10)return null;
+      if((counts.get("house")||0)+(counts.get("flats")||0)>(item.build===76?20:10))return null;
       const q={i:o.i,k:o.k,f:o.f};
       if(o.alt===true){
         if(!["house","net"].includes(o.k))return null;
         q.alt=true;
       }
       if(o.c!==undefined){
-        const max=item.build===75 ? (o.alt&&o.k==="house"?395:masks[o.k]) :
+        const max=item.build>=75 ? (o.alt&&o.k==="house"?395:masks[o.k]) :
           modern ? (o.k==="house"?600:["net","wall"].includes(o.k)?32:0) :
           ["net","house"].includes(o.k)?200:0;
         if(!max||typeof o.c!=="string"||o.c.length>max||!/^[a-f0-9]+$/.test(o.c))return null;
@@ -338,13 +340,13 @@ function ownDamage(row){
 // Old replicas do not know the new item types or tile order. Preserve
 // ordinary equipment; never overlay a new damage map on the old geometry.
 function compatible(snap,receiver){
-  if(receiver?.build===75)return snap;
+  if(receiver?.build>=75)return snap;
   const modern=receiver?.v===73;
   for(const row of snap.peers){
     const kit=row.state?.kit;
-    if(kit?.v!==73||!kit.items||(modern&&kit.build!==75))continue;
+    if(kit?.v!==73||!kit.items||(modern&&!(kit.build>=75)))continue;
     const items=kit.items.filter(o=>modern?!added.includes(o.k):legacy.includes(o.k)).map(o=>{
-      if(!o.c||!(o.k==="house"||(o.k==="net"&&kit.build===75)))return o;
+      if(!o.c||!(o.k==="house"||(o.k==="net"&&kit.build>=75)))return o;
       const {c,...base}=o;
       return base;
     });
@@ -568,7 +570,7 @@ export class Garage extends DurableObject {
       }else{
         if(p.state.kit?.v!==73 && state.kit?.v===73)
           send(p.ws,older??=JSON.stringify(compatible(this.snapshot(now,changed,false))));
-        else if(p.state.kit?.build!==75 && state.kit?.build===75)
+        else if(!(p.state.kit?.build>=75) && state.kit?.build>=75)
           send(p.ws,previous??=JSON.stringify(compatible(this.snapshot(now,changed,false),p.state.kit)));
         else send(p.ws,full??=JSON.stringify(this.snapshot(now,changed,false)));
       }
@@ -576,7 +578,7 @@ export class Garage extends DurableObject {
     return 200;
   }
   async fetch(req){
-    if(new URL(req.url).pathname==="/health")return json({protocol:4,room:"ready",limit:CAP,equipment:7,sync:71,build:75});
+    if(new URL(req.url).pathname==="/health")return json({protocol:4,room:"ready",limit:CAP,equipment:7,sync:71,build:76,props:240,net:50,canopy:50});
     if(req.headers.get("Upgrade")?.toLowerCase()==="websocket"){
       this.sweep(Date.now());
       if(this.host.getWebSockets().length>=CAP+4)return fail("busy",429);
@@ -600,7 +602,7 @@ export class Garage extends DurableObject {
   }
   webSocketMessage(ws,data) {
     let m;
-    try{if(typeof data==="string"&&data.length<=LIMIT)m=JSON.parse(data)}catch{}
+    try{if(typeof data==="string"&&data.length<=LIMIT){m=JSON.parse(data);if(data.length>budget(m))m=null}}catch{}
     const prev=ws.deserializeAttachment();
     if(!valid(m)||!!prev?.sync!==(m.sync===true)||(prev?.room&&m.room!==prev.room)||(prev?.uid&&(m.uid!==prev.uid||m.sid!==prev.sid)))return close(ws,4003);
     const status=this.update(m,ws,Date.now());
@@ -636,11 +638,11 @@ h1{font-size:clamp(23px,6vw,36px);line-height:1.16}p{color:#bccbd8}
 ol{list-style:none;padding:0;margin:32px 0}li{display:flex;justify-content:space-between;gap:14px;padding:14px 0;border-bottom:1px solid #344450}
 b{color:#67ebc8}button{background:#67ebc8;color:#101820;border:0;border-radius:10px;padding:14px 19px;font:inherit;font-weight:650;cursor:pointer}
 button:disabled{opacity:.55} #status{min-height:3em}</style>
-<main><small>AXAHUB / GARAGE 7.5</small><h1>Проверка синхронизации</h1>
+<main><small>AXAHUB / GARAGE 7.6</small><h1>Проверка синхронизации</h1>
 <p>Два тестовых игрока подключатся в отдельную комнату Cloudflare. Проверка не затрагивает игровые серверы Roblox.</p>
 <ol><li>Первое подключение<b>—</b></li><li>Бусик у второго игрока<b>—</b></li>
 <li>Общий урон от FPV<b>—</b></li><li>Второе попадание в бусик<b>—</b></li>
-<li>Экипировка, стрельба и постройки<b>—</b></li><li>Обломки при позднем входе по HTTP<b>—</b></li><li>60 объектов и дверь дома<b>—</b></li><li>Передача 60 объектов из HTTP в WebSocket<b>—</b></li><li>Обмен без повтора построек<b>—</b></li><li>Отдельная комната для старых версий<b>—</b></li><li>Движение без повторной загрузки объектов<b>—</b></li><li>Сохранение попадания после паузы<b>—</b></li><li>Сохранение разрушенных секций<b>—</b></li><li>Сетки, люк, разведчики и Little Bird<b>—</b></li><li>Пятиэтажка, два слоя блоков, сетка и самолёт<b>—</b></li><li>Выход из комнаты<b>—</b></li></ol>
+<li>Экипировка, стрельба и постройки<b>—</b></li><li>Обломки при позднем входе по HTTP<b>—</b></li><li>60 объектов и дверь дома<b>—</b></li><li>Передача 60 объектов из HTTP в WebSocket<b>—</b></li><li>Обмен без повтора построек<b>—</b></li><li>Отдельная комната для старых версий<b>—</b></li><li>Движение без повторной загрузки объектов<b>—</b></li><li>Сохранение попадания после паузы<b>—</b></li><li>Сохранение разрушенных секций<b>—</b></li><li>Сетки, люк, разведчики и Little Bird<b>—</b></li><li>Пятиэтажка, два слоя блоков, сетка и самолёт<b>—</b></li><li>240 объектов, включая по 50 сеток и навесов<b>—</b></li><li>Выход из комнаты<b>—</b></li></ol>
 <button>Запустить проверку</button><p id="status" role="status"></p></main>
 <script>
 const button=document.querySelector("button"), marks=document.querySelectorAll("b"), statusLine=document.getElementById("status");
@@ -761,9 +763,20 @@ button.onclick=async()=>{
     const blocks=replica?.kit?.items;
     if(replica?.p?.wear!==1032||blocks?.length!==6||!blocks[1].lid||
       !dense.items.every((o,i)=>o.k===blocks[i].k&&o.c===blocks[i].c&&o.f[2]===blocks[i].f[2]))throw Error("Обмен 7.5");
-    ok(14);await post(msg(3,9));b.close();
-    await wait(()=>!a.rows[2] && !a.rows[3]);ok(15);
-    statusLine.textContent="Все 16 проверок прошли. Соединения WebSocket и HTTP работают в этом браузере.";
+    ok(14);await pause(180);
+    const expanded={v:73,build:76,life:55,w:0,seq:4,items:Array.from({length:240},(_,i)=>({
+      i:i+100,k:i<100?"net":i<170?"block":"slab",f:[i*2,0,3,0,0,0],
+      ...(i<100?{alt:i>=50,c:"8".repeat(71)}:{c:"a1"})
+    }))};
+    b.send(msg(2,12,{a:0,z:1,kit:expanded}));
+    await wait(()=>a.rows[2]?.kit?.build===76);
+    const latest=await post(msg(3,9,{a:0,z:1,kit:{v:73,build:76,life:56,w:0,seq:0}}));
+    const pieces=latest.peers.find(r=>r.uid==="2")?.state?.kit?.items;
+    if(pieces?.length!==240||pieces.filter(o=>o.k==="net"&&!o.alt).length!==50||
+      pieces.filter(o=>o.alt).length!==50||pieces[239].c!=="a1")throw Error("Лимиты 7.6");
+    ok(15);await pause(170);await post(msg(3,10));b.close();
+    await wait(()=>!a.rows[2] && !a.rows[3]);ok(16);
+    statusLine.textContent="Все 17 проверок прошли. Соединения WebSocket и HTTP работают в этом браузере.";
   }catch(e){statusLine.textContent="Проверка не завершена. "+e.message}
   finally{for(const s of sockets)s.close();button.disabled=false}
 };
@@ -791,14 +804,14 @@ export default {
       if(!req.headers.get("content-type")?.toLowerCase().startsWith("application/json"))return fail("json",415);
       const m=await read(req,LIMIT*CAP+128);
       if(!room(m?.room)||!Array.isArray(m.rows)||!int(m.rows.length,1,CAP))return fail("invalid");
-      const rows=m.rows.filter(r=>!r?.reuse&&accepts(r)&&JSON.stringify(r).length<=LIMIT);
+      const rows=m.rows.filter(r=>!r?.reuse&&accepts(r)&&JSON.stringify(r).length<=budget(r));
       if(!rows.length)return fail("invalid");
       return channel(m.room).fetch("https://room/batch",{method:"POST",body:JSON.stringify(rows)});
     }
     if(req.method==="POST" && route==="/v4/state"){
       if(!req.headers.get("content-type")?.toLowerCase().startsWith("application/json"))return fail("json",415);
       const m=await read(req,LIMIT);
-      if(!room(m?.room)||!accepts(m))return fail("invalid");
+      if(!room(m?.room)||!accepts(m)||JSON.stringify(m).length>budget(m))return fail("invalid");
       return channel(m.room).fetch("https://room/state",{method:"POST",body:JSON.stringify(m)});
     }
     return fail("not_found",404);

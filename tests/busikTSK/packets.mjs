@@ -13,7 +13,7 @@ for(const line of rows){
   previous=m.seq;
   if(m.seq===0){
     const items=clean(m.state).kit.items;
-    assert.equal(items.length,120);
+    assert.equal(items.length,240);
     assert.deepEqual(items[0].f,[-123.25,4,99.304,0,-1.571,0]);
     assert.equal(items[0].c,"abfe".repeat(295)+"abc");
     assert.equal(items[9].c,"e7".repeat(528)+"0");
@@ -21,10 +21,11 @@ for(const line of rows){
     assert.equal(items[15].c,"a1");
     assert.equal(items[45].c,"ff".repeat(35)+"0");
     assert.equal(items[45].alt,true);
+    assert.equal(items[239].c,"e8");
     assert.equal(items[118].ammo,7);
   }
   assert.ok(clean(m.state),`Worker rejected seq ${m.seq}: ${line.slice(0,400)}`);
   max=Math.max(max,Buffer.byteLength(line));
 }
-assert.ok(max<=16384);
+assert.ok(max<=40960);
 console.log(`Worker accepted ${rows.length} simulated client packets, maximum ${max} bytes`);
