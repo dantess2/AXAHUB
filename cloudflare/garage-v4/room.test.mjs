@@ -403,3 +403,43 @@ test("7.2 old-client RPG is recoverable, expires once and never extends user dam
   assert.equal(clean({...van(),kit:{...kit,impacts:[valid,valid]}}),null);
   assert.deepEqual(clean({...van(),kit:{...kit,impacts:[valid]}}).kit.impacts,[valid]);
 });
+const fieldKit=(items,overrides={})=>({a:0,z:1,kit:{life:10,v:73,seq:4,w:0,items,...overrides}});
+test("7.3 independent net limits, scout pair, armory, airfield and house mask",()=>{
+  const props=(k,n,id=1,extra={})=>Array.from({length:n},(_,i)=>({k,i:id+i,f:frame,...extra}));
+  const nets=[...props("net",25),...props("net",25,26,{alt:true})];
+  const kit=fieldKit([...nets,...props("scout",2,51,{air:true}),...props("bird",1,53,{ammo:14,air:true}),
+    {i:54,k:"house",f:frame,c:"f".repeat(592),lid:true},{i:55,k:"wall",f:frame,c:"008"},
+    {i:56,k:"battery",f:frame,ammo:13,d:[0,0,-1]},{i:57,k:"deck",f:frame}],
+    {skip:true,pilot:53,shots:[{n:4,k:2,a:[1,2,3],z:[44,0,10],arc:11}]});
+  const received=clean(kit).kit;
+  assert.equal(received.pilot,53);
+  assert.equal(received.items[53].c.length,592);
+  assert.equal(received.items[53].lid,true);
+  assert.equal(received.shots[0].arc,11);
+  for(const [k,max] of Object.entries({crate:1,deck:1,bird:1,scout:2,sack:25,wall:10,net:25})){
+    assert.ok(clean(fieldKit(props(k,max))));
+    assert.equal(clean(fieldKit(props(k,max+1))),null);
+  }
+  for(const extra of [{k:"net",i:73},{k:"net",i:73,alt:true},{k:"scout",i:60},{k:"bird",i:70},
+    {k:"house",i:72,c:"f".repeat(601)},{k:"wall",i:74,c:"f".repeat(33)},{k:"__proto__",i:80}]){
+    assert.equal(clean(fieldKit([...received.items,{...extra,f:frame}])),null);
+  }
+  assert.equal(clean(fieldKit(props("bird",1,1,{ammo:15}))),null);
+  assert.equal(clean(fieldKit(props("scout",1),{pilot:1})),null);
+  for(const compact of ["","h","a*1",null,"n".repeat(16385)])assert.equal(clean(fieldKit(undefined,{compact})),null);
+});
+test("7.3 poses and new props stay distinct from legacy clients after WS and HTTP exchange",()=>{
+  const g=new Garage({getWebSockets:()=>[]});
+  const modern=ws(),old=ws();
+  const pub=(id,state)=>({...msg(id,state),sync:true,delta:true});
+  const house={k:"house",i:10,f:frame,lid:true,c:"8".repeat(592)};
+  const state=fieldKit([house,{k:"bird",i:20,air:true,ammo:13,f:frame}],{pilot:20});
+  const m=pub("1",state),v=pub("2",van()),j=pub("3",fieldKit([]));
+  g.update(v,old,1000);g.update(m,modern,1110);
+  assert.equal(old.sent.peers[0].state.kit.items.length,1);
+  assert.equal(old.sent.peers[0].state.kit.items[0].c,undefined);
+  assert.equal(g.poll(v,1120).peers[1].state.kit.items.length,1);
+  const items=g.poll(j,1130).peers[1].state.kit.items;
+  assert.equal(items[0].c,house.c);
+  assert.equal(items[1].ammo,13);
+});

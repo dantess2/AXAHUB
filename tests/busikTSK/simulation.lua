@@ -171,7 +171,7 @@ local function player(id)
  local root=obj("Part","HumanoidRootPart",char)
  root.Size=v(2,2,1) root.CFrame=cf(0,3,0) root.Anchored=false
  local hum=obj("Humanoid","Humanoid",char)
- hum.HipHeight=2 hum.WalkSpeed=16 hum.FloorMaterial="Ground" hum.MoveDirection=v() hum.Health=100 hum.AutoRotate=true hum.RigType="R15"
+ hum.HipHeight=2 hum.CameraOffset=v() hum.WalkSpeed=16 hum.FloorMaterial="Ground" hum.MoveDirection=v() hum.Health=100 hum.AutoRotate=true hum.RigType="R15"
  for _,n in ipairs({"Head","UpperTorso","LowerTorso","LeftUpperArm","RightUpperArm","LeftLowerArm","RightLowerArm","LeftHand","RightHand","LeftUpperLeg","RightUpperLeg","LeftLowerLeg","RightLowerLeg","LeftFoot","RightFoot"})do obj("Part",n,char).CFrame=cf(0,3,0) end
  return p,root,hum
 end
@@ -266,6 +266,42 @@ if arg[2]~="offline" then
 end
 local env={game={GetService=function(_,k)return game:GetService(k)end},workspace=workspace,os={clock=os.clock}}
 for key in ("assert error ipairs next pairs pcall xpcall select tonumber tostring type typeof unpack math string table Instance Enum Color3 ColorSequence ColorSequenceKeypoint BrickColor Vector2 Vector3 CFrame UDim UDim2 TweenInfo DateTime RaycastParams OverlapParams Content task warn"):gmatch("%S+") do env[key]=_G[key] end
+-- Exercise the exported client code in the same restricted mock. Test-only
+-- references make it possible to measure the support graph and wire encoder.
+if arg[4]=="field" then
+    local source=assert(io.open("AXAHUB_TCK.lua","r")):read("*a")
+    source=source:gsub("return {Init=init}","return {structure=structure,collapse=collapse}")
+    local lib=assert(load(source,"geometry","t",env))()
+    local scene={battle={fx={},fall=function()end,settle=function()end,shatter=function()end}}
+    for _,k in ipairs({"house","cottage","wall"}) do
+        local h=lib.structure(k=="cottage" and "house" or k,cf(),1,k=="cottage")
+        lib.collapse(h,string.rep("0",#h.parts),scene)
+        assert(not next(h.lost),"unattached part in "..k)
+        local cuts={}
+        for i,box in ipairs(h.boxes) do cuts[i]=box[1].Y-box[2].Y<.3 and "1" or "0" end
+        lib.collapse(h,table.concat(cuts),scene)
+        assert(not h.cut:find("0"),"floating part in "..k)
+        h.root:Destroy()
+    end
+    local encoder=assert(source:match("(function b:compact.-)    function b:state"))
+    local b=assert(load("local b={} "..encoder.." return b","compact","t",env))()
+    local items={}
+    local function fill(k,n,c,alt)
+        for i=1,n do
+            items[#items+1]={i=#items+1,k=k,c=c,alt=alt,f={-123.25,4,99.304,0,-1.571,0}}
+        end
+    end
+    fill("house",10,("abfe"):rep(148))
+    fill("wall",10,("1000"):rep(6).."0c")
+    fill("net",25,"f0") fill("net",25,"ff",true)
+    fill("sack",25) fill("auto",10) fill("bike",10)
+    fill("scout",2) fill("crate",1) fill("bird",1) fill("deck",1)
+    items[119].ammo=8
+    local encoded=b:compact(items)
+    assert(#items==120 and #encoded<10000)
+    if capture then capture:write(json({seq=0,state={a=0,z=1,kit={v=73,w=0,life=8,seq=0,compact=encoded}}}),"\n") end
+end
+
 local addon=assert(loadfile("AXAHUB_TCK.lua","t",env))()
 addon.Init(api)
 local ui=api.ui
@@ -280,9 +316,18 @@ local function launch(n)
  assert(api.key("R"))
  assert(root.Anchored and cam.CameraType==Enum.CameraType.Scriptable)
 end
+local click={UserInputType=Enum.UserInputType.MouseButton1}
 local function gear(name)
     local button=assert(ui.kit_panel:FindFirstChild(name),name)
     button.Activated:fire()
+    if name=="gun" or name=="auto" or name=="crate" then
+        local before=cam.CFrame
+        local x,z=root.Position.X,root.Position.Z
+        cam.CFrame=look(v(x,6,z+8),v(x,0,z-5.7))
+        input.InputBegan:fire(click,false)
+        input.InputEnded:fire(click)
+        cam.CFrame=before
+    end
 end
 local function item(kind,n,kit)
     n=n or 1
@@ -293,7 +338,6 @@ local function item(kind,n,kit)
         end
     end
 end
-local click={UserInputType=Enum.UserInputType.MouseButton1}
 local function placeHouse(name)
     local before=cam.CFrame
     local x,z=root.Position.X,root.Position.Z
@@ -315,6 +359,18 @@ if pairId then
         online=function() return ui.garage_sync.Text:match("2 в сети") end,
         houseModel=function() return workspace:FindFirstChild("TCK_Blockhouse") end,
         vanModel=function() return workspace:FindFirstChild("TCK_LocalVan") end,
+        model=function(k)return workspace:FindFirstChild("TCK_"..k)end,
+        build=function(kind,x,z)
+            cam.CFrame=look(v(x,7,z+12),v(x,0,z))
+            gear(kind)
+            input.InputBegan:fire(click,false)
+            input.InputEnded:fire(click)
+        end,
+        lift=function(on)keys[Enum.KeyCode.Space]=on end,
+        land=function(on)keys[Enum.KeyCode.LeftControl]=on end,
+        fire=function(on)
+            if on then input.InputBegan:fire(click,false) else input.InputEnded:fire(click) end
+        end,
         shoot=function(kind,x,y)
             gear(kind) step(2)
             cam.CFrame=cf(x,y,8)
@@ -334,6 +390,206 @@ if arg[2]~="offline" then
  assert(own and own.z==1,ui.garage_sync.Text)
  assert(ui.garage_sync.Text:match(arg[2]=="ws" and "WS" or "HTTP"),ui.garage_sync.Text)
 end
+if arg[4]=="field" then
+    local function named(name)
+        for _,p in ipairs(workspace:GetDescendants())do if p.Name==name then return p end end
+    end
+    local function place(kind,x,z)
+        cam.CFrame=look(v(x,7,z+12),v(x,0,z))
+        gear(kind)
+        hold(1)
+        if named("Build").Visible then api.key("X") end
+        step(12)
+    end
+    local function reset()
+        peerState=nil keys={} gear("remove") step(14)
+        root.CFrame=cf(0,3,0) cam.CFrame=cf(0,6,9)
+    end
+    local function link()
+        peerState={a=0,z=1,kit={v=73,w=1,life=381,seq=0}}
+        step(14)
+        return peerState.kit
+    end
+    local function hit(target,kind,z,a)
+        local k=peerState.kit
+        k.seq=k.seq+1
+        k.shots={{n=k.seq,k=kind,s=target.k,u="1",j=target.i,a=a or {0,2,-30},z=z}}
+        step(6)
+    end
+    local otherRoot=other.Character:FindFirstChild("HumanoidRootPart")
+    otherRoot.CFrame=cf(0,3,-80)
+    for _,k in ipairs({"bridge","ramp","tower","barricade","lamp"}) do
+        place(k,0,-12) assert(item(k),k) reset()
+    end
+    cam.CFrame=cf(0,4,8)
+    gear("ak") step(14)
+    local rifle=workspace:FindFirstChild("TCK_AK")
+    cam.Focus=cf(0,4,7.5) step(6)
+    assert(rifle.Parent.Name=="Hands" and hum.CameraOffset.X==0)
+    cam.CFrame=cf(0,4,9)*angles(.1,1.3,0)
+    cam.Focus=cam.CFrame*cf(0,0,-.5)
+    hold(1)
+    local nozzle=rifle:FindFirstChild("Receiver").WorldPivot*v(0,.015,-1.687)
+    step(14)
+    local start=own.kit.shots[#own.kit.shots].a
+    assert((nozzle-v(start[1],start[2],start[3])).Magnitude<.015)
+    cam.Focus=cf() step(12)
+    assert(rifle.Parent==workspace)
+    gear("off") reset()
+    gear("gun")step(15)
+    assert(item("gun"))
+    reset()
+    gear("crate") step(12)
+    assert(item("crate") and named("Owner"))
+    root.CFrame=cf(12,3,0)
+    gear("crate") step(15)
+    assert(not item("crate",2))
+    api.key("X")
+    root.CFrame=cf(0,3,0)
+    cam.CFrame=cf(12,5,8)
+    gear("rpg") step(14)
+    assert(user.Character:FindFirstChild("РПГ"))
+    local n=own.kit.seq
+    for i=1,5 do hold(1) step(184) end
+    hold(1) step(12)
+    assert(own.kit.seq==n+5)
+    api.key("E") hold(1) step(12)
+    assert(own.kit.seq==n+6)
+    gear("off")
+    assert(bag:FindFirstChild("РПГ"))
+    reset()
+    for _,kind in ipairs({"net","canopy"}) do
+        gear(kind)
+        api.key("T")
+        for i=0,25 do
+            local x,z=i%5*18-36,math.floor(i/5)*18-45
+            cam.CFrame=look(v(x,7,z+12),v(x,0,z))
+            hold(1)
+        end
+        api.key("X")
+    end
+    step(16)
+    assert(#own.kit.items==50 and item("net",25).alt==nil and item("net",26).alt)
+    reset()
+    place("net",0,-10)
+    place("net",0,-11)
+    assert(item("net",2) and item("net",2).f[5]==item("net").f[5])
+    local actor=link()
+    hit(item("net"),4,{0,4,-10},{0,4,-10}) step(12)
+    assert(item("net").c and item("net",2).c and named("Torn mesh"))
+    reset()
+    place("wall",0,-9)
+    link() hit(item("wall"),1,{0,2,-9.5})
+    step(14)
+    local cut=item("wall").c
+    assert(cut and cut:find("0") and cut:find("[1-9a-f]"))
+    reset()
+    placeHouse() step(12)
+    local hatch=named("Hatch")
+    root.CFrame=hatch.CFrame*cf(0,-5,0)
+    api.key("E") step(14)
+    assert(item("house").lid)
+    api.key("E") step(14)
+    assert(not item("house").lid)
+    reset()
+    place("sack",0,-5)
+    local lower=named("Stack")
+    local cast=workspace.Raycast
+    function workspace:Raycast(p,d,params)
+        if lower.CanCollide and p.Y>3.57 and d.Y<0 then return {Position=v(0,1/.28,-5),Normal=v(0,1),Instance=lower} end
+        return cast(self,p,d,params)
+    end
+    place("sack",0,-5)
+    assert(item("sack",2).f[2]>3)
+    link() hit(item("sack"),2,{0,1,-5})
+    step(45)
+    assert(item("sack").x and item("sack",2).f[2]==0)
+    workspace.Raycast=cast
+    reset()
+    place("battery",0,-6)
+    assert(api.key("E")) step(8)
+    assert(cam.CameraType==Enum.CameraType.Scriptable and named("Magazine"))
+    input.mouse=v(1170,540) hold(1) input.mouse=nil
+    api.key("R") step(14)
+    assert(item("battery").ammo==15 and own.kit.shots[1].arc>0)
+    step(22) assert(item("battery").ammo==15)
+    api.key("X") assert(not root.Anchored)
+    reset()
+    place("scout",0,-4) place("scout",4,-4) place("scout",-4,-4)
+    assert(not item("scout",3))
+    link()
+    api.key("B") step(12)
+    api.key("T") api.key("Z") step(15)
+    assert(named("White hot") and cam.FieldOfView<50)
+    api.key("M") step(12)
+    assert(named("Contact"))
+    api.key("X") step(12)
+    assert(not named("White hot") and named("Contact") and not root.Anchored)
+    api.key("N") step(12) api.key("X")
+    function workspace:Raycast(p,d,params)
+        if p.X<2 and d.Z< -40 then return {Position=p+d*.5,Instance=surface,Normal=v(0,0,1)} end
+        return cast(self,p,d,params)
+    end
+    step(12) assert(named("Contact"),"second line of sight")
+    hit(item("scout",2),1,{4,1,-4}) step(14)
+    assert(not named("Contact") and item("scout",2).x)
+    workspace.Raycast=cast
+    reset()
+    place("scope",0,-5)
+    api.key("E") step(12)
+    assert(named("PPI").Visible)
+    link()
+    peerState.d={k=4,i=90,m=1,f={0,0,0,0,0,0},fly={0,24,-65,0,0,0}}
+    root.CFrame=cf(6,3,0)
+    gear("gun") step(14) api.key("E") step(185)
+    assert(named("Echo") and named("Air contact"))
+    function workspace:Raycast(p,d,params)
+        if d.Z< -30 then return {Position=p+d*.5,Instance=surface,Normal=v(0,0,1)} end
+        return cast(self,p,d,params)
+    end
+    step(12) assert(not named("Air contact"))
+    workspace.Raycast=cast
+    api.key("E") reset()
+    place("bird",0,-5) assert(not item("bird"))
+    place("deck",0,-5) place("bird",0,-5)
+    assert(item("bird") and item("deck"))
+    api.key("E") step(13)
+    assert(own.kit.pilot==item("bird").i)
+    keys[Enum.KeyCode.Space]=true step(23) keys={}
+    assert(item("bird").f[2]>6)
+    api.key("One") hold(1) step(12) assert(item("bird").ammo==13)
+    hold(26) step(12) assert(item("bird").ammo<=10)
+    keys[Enum.KeyCode.LeftControl]=true step(63) keys={}
+    api.key("E") step(14)
+    assert(not root.Anchored and not own.kit.pilot)
+    local count=item("bird").ammo
+    root.CFrame=cf(9.5,3,4.5)
+    api.key("E") step(580) assert(item("bird").ammo==count)
+    step(42) assert(item("bird").ammo==count+1)
+    local k=link()
+    local bird=item("bird")
+    for j=1,12 do hit(bird,3,{0,2,-5}) end
+    step(15) assert(not item("bird").x)
+    hit(bird,3,{0,2,-5}) step(15)
+    assert(item("bird").x)
+    gear("skip")
+    place("bird",0,-5) assert(item("bird").x)
+    k.skip=true step(15)
+    place("bird",0,-5)
+    assert(not item("bird").x and item("bird").i~=bird.i)
+    bird=item("bird")
+    for j=1,39 do hit(bird,1,{0,2,-5}) end
+    step(14) assert(not item("bird").x)
+    hit(bird,1,{0,2,-5}) step(15) assert(item("bird").x)
+    place("bird",0,-5)
+    root.CFrame=cf(0,3,0) api.key("E") step(15)
+    hit(item("bird"),1,{0,3.3,-8.46},{0,3.3,-40}) step(18)
+    assert(own.kit.dead and not root.Anchored)
+    print("Field equipment, resupply, structures, sensors, tracking, flights, armor and cooldown OK")
+    for _,fn in ipairs(api.cleanup) do fn() end
+    return
+end
+
 if arg[1]=="glb" then assert(ui.tck_download.Text:match("диска"),ui.tck_download.Text) end
 launch(3)
 step(22)
@@ -516,7 +772,9 @@ hold(148)
 step(14)
 assert(own.kit.seq==beforeRifle+30 and own.kit.reload)
 local shot=own.kit.shots[#own.kit.shots]
-assert((v(shot.z[1],shot.z[2],shot.z[3])-v(0,4,-872)).Magnitude<.66)
+assert(shot.z[2]>4 and shot.z[3]<-725,"automatic fire must climb")
+assert(not workspace:FindFirstChild("TCK_Fragments"):FindFirstChild("Tracer"))
+cam.CFrame=cf(0,4,8)
 step(72)
 assert(not own.kit.reload)
 api.key("C")
@@ -529,6 +787,7 @@ assert(hum.CameraOffset.Magnitude==0)
 print("AK 30-round mag, reload, 2x, first/third person and camera restore OK")
 assert(bag:FindFirstChild("АК"))
 ui.garage_audio.cb(nil,4)
+root.CFrame=cf(0,3,0)
 gear("bike")step(12)
 local parked=item("bike")
 assert(parked and not own.kit.riding and hum.WalkSpeed==16 and workspace:FindFirstChild("TCK_Pitbike"))
@@ -583,7 +842,7 @@ print("Park, sit, steer, ride, wheelie, drive-by, remount and hold-to-fire turre
 root.CFrame=cf(0,3,0)
 placeHouse()step(17)
 local house=workspace:FindFirstChild("TCK_Blockhouse")
-assert(item("house") and #house:GetChildren()==594) -- 593 sections and a door latch
+assert(item("house") and #house:GetChildren()==2368 and house:FindFirstChild("Hatch") and house:FindFirstChild("Roof ladder"))
 assert(house:FindFirstChild("Floor") and house:FindFirstChild("Partition") and house:FindFirstChild("Step"))
 local door=house:FindFirstChild("Door")
 local closed=door.CFrame
@@ -600,7 +859,9 @@ hold(1)step(50)
 assert(item('house').c:find('[1-9a-f]') and item('house').c:find('0'))
 local cuts=item("house").c
 cam.CFrame=cf(-6,13,8)
-step(52)hold(1)step(40)
+step(52)hold(1)step(12)
+assert(cuts==item("house").c and own.kit.reload)
+step(74)hold(1)step(40)
 assert(#cuts==#item("house").c and cuts~=item("house").c)
 gear("off")gear("remove")step(12)
 print("RPG + two partial building hits OK")
@@ -707,7 +968,9 @@ do
     peerState.d.fly={0,22,-55,0,0,0}
     step(45)
     local shot=own.kit.shots[#own.kit.shots]
-    assert(own.kit.seq>serial+1 and shot.s=="d" and shot.u=="2" and shot.j==91)
+    local hit=false
+    for _,q in ipairs(own.kit.shots) do if q.s=="d" and q.u=="2" and q.j==91 then hit=true end end
+    assert(own.kit.seq>serial+1 and hit)
     peerState.d.m=2 step(18)
     serial=own.kit.seq step(22)
     assert(own.kit.seq==serial)
@@ -743,10 +1006,10 @@ do
     sendShot(2,5,"door")
     assert(not item("house").o)
     root.CFrame=cf(35,3,0)
-    sendShot(3,4,"house",true)
+    sendShot(3,4,"house")
     local light=item("house").c
-    assert(light and #light<=200)
-    sendShot(4,4,"house")
+    assert(light and #light==592)
+    sendShot(4,4,"house",true)
     assert(item("house").c~=light)
     peerState.kit.items=nil peerState.kit.partial=true step(15)
     assert(replica.Parent)
@@ -783,7 +1046,7 @@ do
     step(20)
     assert(not item("house").c and not own.kit.dead,"stale damage or player hit")
     k.seq=3
-    k.impacts={{n=3,k=4,z=block(),u="1",j=home.i,s="house"}}
+    k.impacts={{n=3,k=4,light=true,z=block(),u="1",j=home.i,s="house"}}
     step(20)
     assert(item("house").c and not own.kit.dead)
     peerState=nil gear("remove")step(15)
@@ -851,11 +1114,11 @@ do
         input.InputEnded:fire(click)
     end
     api.key("X") step(15)
-    assert(#own.kit.items==60)
-    for _,kind in ipairs({"house","net","bike","gun","auto","crate"}) do assert(item(kind,10)) end
+    assert(#own.kit.items==51 and item("crate") and not item("crate",2))
+    for _,kind in ipairs({"house","net","bike","gun","auto"}) do assert(item(kind,10)) end
     gear("remove")step(15)
     assert(not own.kit.items)
-    print("All 60 local objects in one client packet OK")
+    print("All 51 local objects in one client packet OK")
 end
 do
     root.CFrame=cf(0,3,0)

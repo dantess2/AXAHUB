@@ -14,10 +14,67 @@ const pose = a => tuple(a,6,7);
 const hit = a => tuple(a,6,1.001) && Math.abs(Math.hypot(...a.slice(3))-1)<0.02;
 const dist = (a,b) => Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
 
+const limits={house:10,net:25,bike:10,auto:10,gun:10,crate:1,sack:25,wall:10,
+  scout:2,scope:2,deck:1,bird:1,battery:2,barricade:10,lamp:6,bridge:6,ramp:6,tower:4};
+const legacy=["bike","gun","auto","house","net","crate"];
+const codes={b:"bike",a:"auto",g:"gun",h:"house",n:"net",c:"crate",s:"scout",f:"bird",d:"deck",
+  k:"battery",w:"wall",p:"sack",r:"scope",l:"lamp",t:"tower",j:"bridge",m:"ramp",v:"barricade"};
+function expand(data){
+  if(typeof data!=="string"||!data.length||data.length>LIMIT)return null;
+  let i=0;
+  const items=[];
+  function read(width){
+    let n=0;
+    for(let j=0;j<width;j++){
+      const d="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_".indexOf(data[i++]);
+      if(d<0)throw Error("digit");
+      n+=d*64**j;
+    }
+    return n;
+  }
+  try{
+    while(i<data.length){
+      if(items.length>=120)return null;
+      const k=codes[data[i++]];
+      if(!k)return null;
+      const o={k,i:read(5)},flags=read(1);
+      ["alt","x","o","lid","air","crack"].forEach((key,j)=>{if(flags&(1<<j))o[key]=true});
+      o.f=Array.from({length:6},(_,j)=>((j<3?read(6)-1e9:read(3)-7000)/1000));
+      if(k==="bike")o.t=(read(2)-70)/100;
+      if(k==="battery"||k==="bird")o.ammo=read(1);
+      if(k==="auto"||k==="battery")o.d=Array.from({length:3},()=>(read(2)-100)/100);
+      if(["house","net","wall"].includes(k)){
+        const len=read(2);
+        if(len>600)return null;
+        if(len){
+          let c="";
+          for(let j=0;j<len;j+=3)c+=read(2).toString(16).padStart(3,"0");
+          o.c=c.slice(0,len);
+        }
+      }
+      items.push(o);
+    }
+    return items;
+  }catch{return null}
+}
+
+
 // Optional v5 equipment. Legacy clients still publish and consume v4 poses.
 function cleanKit(k){
   if(!k || !int(k.life) || !int(k.seq,0) || !int(k.w,0,3))return null;
   const item={life:k.life,seq:k.seq,w:k.w,dead:k.dead===true};
+  const modern=k.v===73;
+  if(modern){
+    item.v=73;
+    if(k.skip===true)item.skip=true;
+    if(k.compact!==undefined){
+      if(k.items!==undefined)return null;
+      const items=expand(k.compact);
+      if(!items)return null;
+      k={...k,items};
+    }
+    if(k.pilot!==undefined&&!k.items)return null;
+  }
   if(k.aim){
     if(!tuple(k.aim,3,1)||Math.abs(Math.hypot(...k.aim)-1)>.035)return null;
     item.aim=k.aim;
@@ -38,34 +95,50 @@ function cleanKit(k){
     item[name]={i:p.i,f:p.f,cut:p.cut};
   }
   if(k.items){
-    if(!Array.isArray(k.items)||k.items.length>60)return null;
+    if(!Array.isArray(k.items)||k.items.length>(modern?120:60))return null;
     const ids=new Map(), counts=new Map();
     item.items=[];
     for(const o of k.items){
-      if(!o||!int(o.i)||ids.has(o.i)||!pose(o.f)||!["bike","gun","auto","house","net","crate"].includes(o.k))return null;
-      const n=(counts.get(o.k)||0)+1;
-      if(n>10)return null;
-      ids.set(o.i,o.k);counts.set(o.k,n);
+      if(!o||!int(o.i)||ids.has(o.i)||!pose(o.f)||typeof o.k!=="string"||!(modern?Object.hasOwn(limits,o.k):legacy.includes(o.k)))return null;
+      const key=modern && o.k==="net" && o.alt===true?"canopy":o.k;
+      const n=(counts.get(key)||0)+1;
+      if(n>(modern?limits[o.k]:10))return null;
+      ids.set(o.i,o.k);counts.set(key,n);
       const q={i:o.i,k:o.k,f:o.f};
       if(o.alt===true){
         if(!["house","net"].includes(o.k))return null;
         q.alt=true;
       }
       if(o.c!==undefined){
-        if(!["house","net"].includes(o.k)||typeof o.c!=="string"||!/^[a-f0-9]{1,200}$/.test(o.c))return null;
+        if(!(modern?["house","net","wall"]:["house","net"]).includes(o.k)||typeof o.c!=="string"||
+           !/^[a-f0-9]{1,600}$/.test(o.c)||o.c.length>(modern?(o.k==="house"?600:32):200))return null;
         q.c=o.c;
       }
       if(o.o===true&&o.k==="house")q.o=true;
-      if(o.x===true&&["bike","auto","gun","crate"].includes(o.k))q.x=true;
+      if(o.x===true&&(modern?!["net","wall","house","deck"].includes(o.k):["bike","auto","gun","crate"].includes(o.k)))q.x=true;
+      if(modern){
+        if(o.lid===true&&o.k==="house")q.lid=true;
+        if(o.crack===true&&o.k==="bird")q.crack=true;
+        if(o.air===true&&["scout","bird"].includes(o.k)&&!q.x)q.air=true;
+        if(o.ammo!==undefined){
+          if(!["battery","bird"].includes(o.k)||!int(o.ammo,0,o.k==="bird"?14:16))return null;
+          q.ammo=o.ammo;
+        }
+      }
       if(o.t!==undefined){
         if(o.k!=="bike"||!number(o.t,.7))return null;
         q.t=o.t;
       }
       if(o.d){
-        if(o.k!=="auto"||!tuple(o.d,3)||Math.abs(Math.hypot(...o.d)-1)>.035)return null;
+        if((o.k!=="auto"&&!(modern&&o.k==="battery"))||!tuple(o.d,3)||Math.abs(Math.hypot(...o.d)-1)>.035)return null;
         q.d=o.d;
       }
       item.items.push(q);
+    }
+    if(modern&&k.pilot!==undefined){
+      if(k.mount!==undefined||k.riding!==undefined||k.w!==0||
+        !item.items.some(o=>o.k==="bird"&&o.i===k.pilot&&o.air))return null;
+      item.pilot=k.pilot;
     }
     if(k.riding!==undefined){
       if(ids.get(k.riding)!=="bike"||k.mount!==undefined)return null;
@@ -85,11 +158,17 @@ function cleanKit(k){
           ||dist(s.a,s.z)>(s.k===4?16:920))return null;
       const shot={n:s.n,k:s.k,a:s.a,z:s.z};
       if(s.k===4&&s.light===true)shot.light=true;
+      if(modern&&s.air===true&&s.k===2)shot.air=true;
+      if(modern&&s.arc!==undefined){
+        if(s.k!==2||!number(s.arc,120)||s.arc<0)return null;
+        shot.arc=s.arc;
+      }
       if(s.s){
-        if(!["user","d","v","p","house","net","bike","gun","auto","door","crate"].includes(s.s)||!uid(s.u)||!int(s.j))return null;
+        if(typeof s.s!=="string"||!(["user","d","v","p","door",...legacy].includes(s.s)||
+          (modern&&(s.s==="hatch"||Object.hasOwn(limits,s.s))))||!uid(s.u)||!int(s.j))return null;
         Object.assign(shot,{s:s.s,u:s.u,j:s.j});
       }
-      if((s.k===5)!==(s.s==="door"))return null;
+      if((s.k===5)!==(s.s==="door"||s.s==="hatch"))return null;
       previous=s.n;
       item.shots.push(shot);
     }
@@ -209,7 +288,7 @@ function send(ws,data){try{ws.send(data)}catch{close(ws,4004)}}
 
 // Only accumulate damage on the same physical structure. A replacement has a new ID.
 function keepDamage(before,kit){
-  if(!before?.items || !kit?.items)return;
+  if(!before?.items || !kit?.items || before.v!==kit.v)return;
   const items=new Map(before.items.map(o=>[o.i,o]));
   for(const o of kit.items){
     const was=items.get(o.i);
@@ -238,6 +317,22 @@ function ownDamage(row){
   for(const k of ["v","p"])if(s[k]?.h)row.state[k]=s[k];
   const damaged=s.fleet?.filter(r=>r.h);
   if(damaged?.length)row.state.fleet=damaged;
+}
+// Do not let older clients interpret new prop types as nets or read
+// a four-way subdivision mask using the old house indices.
+function compatible(snap,receiver){
+  if(receiver?.v===73)return snap;
+  for(const row of snap.peers){
+    const kit=row.state?.kit;
+    if(kit?.v!==73||!kit.items)continue;
+    const items=kit.items.filter(o=>legacy.includes(o.k)).map(o=>{
+      if(o.k!=="house"||!o.c)return o;
+      const {c,...base}=o;
+      return base;
+    });
+    row.state={...row.state,kit:{...kit,items}};
+  }
+  return snap;
 }
 function compact(row,rev){
   if(!row.rev||!rev)return;
@@ -306,7 +401,7 @@ export class Garage extends DurableObject {
         if(m.delta===true||rev===row.rev)compact(row,rev);
       }
     }
-    return snap;
+    return compatible(snap,m.state?.kit);
   }
   snapshot(now,rows=this.peers.values(),full=true){
     const peers=[];
@@ -393,7 +488,7 @@ export class Garage extends DurableObject {
       const prior=old?.state;
       const prev=prior?.kit,k=state.kit;
       const stable=old?.rev?.includes(".") && !prior.partial && !prev?.partial &&
-        prev?.riding===k?.riding && prev?.mount===k?.mount &&
+        prev?.v===k?.v && prev?.riding===k?.riding && prev?.mount===k?.mount &&
         (prev?.items===k?.items || JSON.stringify(prev?.items)===JSON.stringify(k?.items)) &&
         JSON.stringify(prior.fleet)===JSON.stringify(state.fleet);
       const layout=stable?old.rev.split(".")[0]:crypto.randomUUID();
@@ -428,7 +523,7 @@ export class Garage extends DurableObject {
     }
     // A socket is ordered, but a newly joined receiver may not yet have seen
     // this sender. Only compress after the receiver has acknowledged the base.
-    let full,patch,unchanged;
+    let full,older,patch,unchanged;
     for(const p of this.peers.values()){
       if(!p.ws)continue;
       if(p===row){
@@ -436,7 +531,7 @@ export class Garage extends DurableObject {
         const self=ack.peers.find(r=>r.uid===m.uid);
         ownDamage(self);
         if(row.delta)self.cache=row.cache||0;
-        send(ws,JSON.stringify(ack));
+        send(ws,JSON.stringify(compatible(ack,state.kit)));
       }else if(p.delta && p.known?.[row.uid]===row.rev){
         if(!unchanged){
           const snap=this.snapshot(now,changed,false);
@@ -453,13 +548,15 @@ export class Garage extends DurableObject {
         }
         send(p.ws,patch);
       }else{
-        send(p.ws,full??=JSON.stringify(this.snapshot(now,changed,false)));
+        if(p.state.kit?.v!==73 && state.kit?.v===73)
+          send(p.ws,older??=JSON.stringify(compatible(this.snapshot(now,changed,false))));
+        else send(p.ws,full??=JSON.stringify(this.snapshot(now,changed,false)));
       }
     }
     return 200;
   }
   async fetch(req){
-    if(new URL(req.url).pathname==="/health")return json({protocol:4,room:"ready",limit:CAP,equipment:7,sync:71,build:72});
+    if(new URL(req.url).pathname==="/health")return json({protocol:4,room:"ready",limit:CAP,equipment:7,sync:71,build:73});
     if(req.headers.get("Upgrade")?.toLowerCase()==="websocket"){
       this.sweep(Date.now());
       if(this.host.getWebSockets().length>=CAP+4)return fail("busy",429);
@@ -519,11 +616,11 @@ h1{font-size:clamp(23px,6vw,36px);line-height:1.16}p{color:#bccbd8}
 ol{list-style:none;padding:0;margin:32px 0}li{display:flex;justify-content:space-between;gap:14px;padding:14px 0;border-bottom:1px solid #344450}
 b{color:#67ebc8}button{background:#67ebc8;color:#101820;border:0;border-radius:10px;padding:14px 19px;font:inherit;font-weight:650;cursor:pointer}
 button:disabled{opacity:.55} #status{min-height:3em}</style>
-<main><small>AXAHUB / GARAGE 7.2</small><h1>Проверка синхронизации</h1>
+<main><small>AXAHUB / GARAGE 7.3</small><h1>Проверка синхронизации</h1>
 <p>Два тестовых игрока подключатся в отдельную комнату Cloudflare. Проверка не затрагивает игровые серверы Roblox.</p>
 <ol><li>Первое подключение<b>—</b></li><li>Бусик у второго игрока<b>—</b></li>
 <li>Общий урон от FPV<b>—</b></li><li>Второе попадание в бусик<b>—</b></li>
-<li>Экипировка, стрельба и постройки<b>—</b></li><li>Обломки при позднем входе по HTTP<b>—</b></li><li>60 объектов и дверь дома<b>—</b></li><li>Передача 60 объектов из HTTP в WebSocket<b>—</b></li><li>Обмен без повтора построек<b>—</b></li><li>Отдельная комната для старых версий<b>—</b></li><li>Движение без повторной загрузки объектов<b>—</b></li><li>Сохранение попадания после паузы<b>—</b></li><li>Сохранение разрушенных секций<b>—</b></li><li>Выход из комнаты<b>—</b></li></ol>
+<li>Экипировка, стрельба и постройки<b>—</b></li><li>Обломки при позднем входе по HTTP<b>—</b></li><li>60 объектов и дверь дома<b>—</b></li><li>Передача 60 объектов из HTTP в WebSocket<b>—</b></li><li>Обмен без повтора построек<b>—</b></li><li>Отдельная комната для старых версий<b>—</b></li><li>Движение без повторной загрузки объектов<b>—</b></li><li>Сохранение попадания после паузы<b>—</b></li><li>Сохранение разрушенных секций<b>—</b></li><li>Сетки, люк, разведчики и Little Bird<b>—</b></li><li>Выход из комнаты<b>—</b></li></ol>
 <button>Запустить проверку</button><p id="status" role="status"></p></main>
 <script>
 const button=document.querySelector("button"), marks=document.querySelectorAll("b"), statusLine=document.getElementById("status");
@@ -616,9 +713,21 @@ button.onclick=async()=>{
     b.send(packet(9,{items:repaired},{cache:2}));
     await wait(()=>a.rows[2]?.v?.f[0]===9);
     if(a.rows[2].kit.items[0].c!==items[0].c)throw Error("Потеря разрушений");
-    ok(12);await post(msg(3,7));b.close();
-    await wait(()=>!a.rows[2] && !a.rows[3]);ok(13);
-    statusLine.textContent="Все 14 проверок прошли. Соединения WebSocket и HTTP работают в этом браузере.";
+    ok(12);await pause(180);
+    const field={v:73,life:55,w:0,seq:4,pilot:54,skip:true,items:[
+      ...Array.from({length:50},(_,i)=>({k:"net",i:i+1,alt:i>=25,f:frame})),
+      {k:"house",i:51,lid:true,c:"8".repeat(592),f:frame},
+      {k:"scout",i:52,air:true,f:frame},{k:"scout",i:53,air:true,f:frame},
+      {k:"bird",i:54,ammo:13,air:true,f:frame},{k:"deck",i:55,f:frame}]};
+    b.send(msg(2,10,{a:0,z:1,kit:field}));
+    await wait(()=>a.rows[2]?.kit?.v===73);
+    const modern=await post(msg(3,7,{a:0,z:1,kit:{v:73,life:56,w:0,seq:0}}));
+    const received=modern.peers.find(r=>r.uid==="2")?.state.kit;
+    if(received?.items?.length!==55||received.items[53].ammo!==13||!received.items[50].lid||
+      !received.items[52].air||received.pilot!==54)throw Error("Обмен 7.3");
+    ok(13);await post(msg(3,8));b.close();
+    await wait(()=>!a.rows[2] && !a.rows[3]);ok(14);
+    statusLine.textContent="Все 15 проверок прошли. Соединения WebSocket и HTTP работают в этом браузере.";
   }catch(e){statusLine.textContent="Проверка не завершена. "+e.message}
   finally{for(const s of sockets)s.close();button.disabled=false}
 };

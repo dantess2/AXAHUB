@@ -5,12 +5,21 @@ const src=readFileSync(new URL("../../cloudflare/garage-v4/room.mjs",import.meta
   .replace('import { DurableObject } from "cloudflare:workers";',"class DurableObject {}");
 const {clean}=await import("data:text/javascript;base64,"+Buffer.from(src).toString("base64"));
 const rows=readFileSync(process.argv[2],"utf8").trim().split("\n");
-let max=0,previous=0;
+let max=0,previous=-1;
 assert.ok(rows.length>1);
 for(const line of rows){
   const m=JSON.parse(line);
   assert.ok(m.seq>previous);
   previous=m.seq;
+  if(m.seq===0){
+    const items=clean(m.state).kit.items;
+    assert.equal(items.length,120);
+    assert.deepEqual(items[0].f,[-123.25,4,99.304,0,-1.571,0]);
+    assert.equal(items[0].c,"abfe".repeat(148));
+    assert.equal(items[10].c,"1000".repeat(6)+"0c");
+    assert.equal(items[45].alt,true);
+    assert.equal(items[118].ammo,8);
+  }
   assert.ok(clean(m.state),`Worker rejected seq ${m.seq}: ${line.slice(0,400)}`);
   max=Math.max(max,Buffer.byteLength(line));
 }

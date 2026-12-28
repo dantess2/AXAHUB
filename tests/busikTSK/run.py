@@ -41,6 +41,10 @@ def run():
         if node := shutil.which("node"):
             for scenario in ("normal", "upstream", "downstream", "ws"):
                 subprocess.run([node, str(here / "pair.mjs"), engine, scenario], cwd=tmp, check=True)
+        packets = tmp / "field.jsonl"
+        subprocess.run([engine, str(here / "simulation.lua"), "builtin", "http", str(packets), "field"], cwd=tmp, check=True)
+        if node:
+            subprocess.run([node, str(here / "packets.mjs"), str(packets)], check=True)
         for assets, link in [("builtin", "offline"), ("builtin", "http"), ("glb", "ws")]:
             print(assets, link, flush=True)
             command = [engine, str(here / "simulation.lua"), assets, link]
