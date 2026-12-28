@@ -441,5 +441,19 @@ test("7.3 poses and new props stay distinct from legacy clients after WS and HTT
   assert.equal(g.poll(v,1120).peers[1].state.kit.items.length,1);
   const items=g.poll(j,1130).peers[1].state.kit.items;
   assert.equal(items[0].c,house.c);
-  assert.equal(items[1].ammo,13);
+  assert.equal(items[1].ammo,7);
+});
+
+test("7.4 reports seven visible cells and refuses an eighth without changing other launchers",()=>{
+  const send=(ammo,k="bird",build=74)=>clean(fieldKit([{k,i:1,f:frame,ammo}],{build}));
+  for(let n=0;n<=7;n++){
+    const {kit}=send(n);
+    assert.equal(kit.build,74);
+    assert.equal(kit.v,73);
+    assert.equal(kit.items[0].ammo,n);
+  }
+  for(const n of [-1,0.5,8,14,15,"7"])assert.equal(send(n),null);
+  assert.equal(send(14,"bird",73).kit.items[0].ammo,7);
+  assert.equal(send(16,"battery").kit.items[0].ammo,16);
+  assert.equal(send(17,"battery"),null);
 });

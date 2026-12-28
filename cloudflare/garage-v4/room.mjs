@@ -65,7 +65,9 @@ function cleanKit(k){
   const item={life:k.life,seq:k.seq,w:k.w,dead:k.dead===true};
   const modern=k.v===73;
   if(modern){
+    // Retain the 7.3 layout tag for mixed rooms (house masks use this tag).
     item.v=73;
+    if(k.build===74)item.build=74;
     if(k.skip===true)item.skip=true;
     if(k.compact!==undefined){
       if(k.items!==undefined)return null;
@@ -121,8 +123,11 @@ function cleanKit(k){
         if(o.crack===true&&o.k==="bird")q.crack=true;
         if(o.air===true&&["scout","bird"].includes(o.k)&&!q.x)q.air=true;
         if(o.ammo!==undefined){
-          if(!["battery","bird"].includes(o.k)||!int(o.ammo,0,o.k==="bird"?14:16))return null;
-          q.ammo=o.ammo;
+          // A pre-7.4 pilot may still report a second rack. Keep the
+          // session alive, but never replicate more than seven cells.
+          const bird=o.k==="bird";
+          if((!bird&&o.k!=="battery")||!int(o.ammo,0,bird?(item.build===74?7:14):16))return null;
+          q.ammo=bird?Math.min(o.ammo,7):o.ammo;
         }
       }
       if(o.t!==undefined){
@@ -556,7 +561,7 @@ export class Garage extends DurableObject {
     return 200;
   }
   async fetch(req){
-    if(new URL(req.url).pathname==="/health")return json({protocol:4,room:"ready",limit:CAP,equipment:7,sync:71,build:73});
+    if(new URL(req.url).pathname==="/health")return json({protocol:4,room:"ready",limit:CAP,equipment:7,sync:71,build:74});
     if(req.headers.get("Upgrade")?.toLowerCase()==="websocket"){
       this.sweep(Date.now());
       if(this.host.getWebSockets().length>=CAP+4)return fail("busy",429);
@@ -616,7 +621,7 @@ h1{font-size:clamp(23px,6vw,36px);line-height:1.16}p{color:#bccbd8}
 ol{list-style:none;padding:0;margin:32px 0}li{display:flex;justify-content:space-between;gap:14px;padding:14px 0;border-bottom:1px solid #344450}
 b{color:#67ebc8}button{background:#67ebc8;color:#101820;border:0;border-radius:10px;padding:14px 19px;font:inherit;font-weight:650;cursor:pointer}
 button:disabled{opacity:.55} #status{min-height:3em}</style>
-<main><small>AXAHUB / GARAGE 7.3</small><h1>Проверка синхронизации</h1>
+<main><small>AXAHUB / GARAGE 7.4</small><h1>Проверка синхронизации</h1>
 <p>Два тестовых игрока подключатся в отдельную комнату Cloudflare. Проверка не затрагивает игровые серверы Roblox.</p>
 <ol><li>Первое подключение<b>—</b></li><li>Бусик у второго игрока<b>—</b></li>
 <li>Общий урон от FPV<b>—</b></li><li>Второе попадание в бусик<b>—</b></li>
@@ -714,17 +719,17 @@ button.onclick=async()=>{
     await wait(()=>a.rows[2]?.v?.f[0]===9);
     if(a.rows[2].kit.items[0].c!==items[0].c)throw Error("Потеря разрушений");
     ok(12);await pause(180);
-    const field={v:73,life:55,w:0,seq:4,pilot:54,skip:true,items:[
+    const field={v:73,build:74,life:55,w:0,seq:4,pilot:54,skip:true,items:[
       ...Array.from({length:50},(_,i)=>({k:"net",i:i+1,alt:i>=25,f:frame})),
       {k:"house",i:51,lid:true,c:"8".repeat(592),f:frame},
       {k:"scout",i:52,air:true,f:frame},{k:"scout",i:53,air:true,f:frame},
-      {k:"bird",i:54,ammo:13,air:true,f:frame},{k:"deck",i:55,f:frame}]};
+      {k:"bird",i:54,ammo:6,air:true,f:frame},{k:"deck",i:55,f:frame}]};
     b.send(msg(2,10,{a:0,z:1,kit:field}));
     await wait(()=>a.rows[2]?.kit?.v===73);
-    const modern=await post(msg(3,7,{a:0,z:1,kit:{v:73,life:56,w:0,seq:0}}));
+    const modern=await post(msg(3,7,{a:0,z:1,kit:{v:73,build:74,life:56,w:0,seq:0}}));
     const received=modern.peers.find(r=>r.uid==="2")?.state.kit;
-    if(received?.items?.length!==55||received.items[53].ammo!==13||!received.items[50].lid||
-      !received.items[52].air||received.pilot!==54)throw Error("Обмен 7.3");
+    if(received?.items?.length!==55||received.build!==74||received.items[53].ammo!==6||!received.items[50].lid||
+      !received.items[52].air||received.pilot!==54)throw Error("Обмен 7.4");
     ok(13);await post(msg(3,8));b.close();
     await wait(()=>!a.rows[2] && !a.rows[3]);ok(14);
     statusLine.textContent="Все 15 проверок прошли. Соединения WebSocket и HTTP работают в этом браузере.";

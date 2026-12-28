@@ -94,9 +94,24 @@ end
 function methods:FindFirstChild(n)for c in pairs(self.children)do if c.Name==n then return c end end end
 function methods:FindFirstChildOfClass(k)for c in pairs(self.children)do if c.ClassName==k then return c end end end
 function methods:IsA(k)return self.ClassName==k or k=='BasePart' and (self.ClassName=='Part' or self.ClassName=='WedgePart') end
+function methods:ScaleTo(scale)
+ local frame=self.WorldPivot
+ local factor=scale/(self.ModelScale or 1)
+ self.ModelScale=scale
+ local function resized(at)
+    return cf(frame.Position+(at.Position-frame.Position)*factor)*at.Rotation
+ end
+ for _,p in ipairs(self:GetDescendants()) do
+    if p:IsA('BasePart') then p.Size=p.Size*factor p.CFrame=resized(p.CFrame)
+    elseif p.WorldPivot then p.WorldPivot=resized(p.WorldPivot) end
+ end
+end
 function methods:PivotTo(frame)
  local change=frame*(self.WorldPivot or cf()):Inverse()
- for _,p in ipairs(self:GetDescendants()) do if p:IsA('BasePart') then p.CFrame=change*p.CFrame end end
+ for _,p in ipairs(self:GetDescendants()) do
+    if p:IsA('BasePart') then p.CFrame=change*p.CFrame
+    elseif p.WorldPivot then p.WorldPivot=change*p.WorldPivot end
+ end
  self.WorldPivot=frame
 end
 function methods:Destroy()self.Parent=nil self.dead=true for _,p in ipairs(self:GetChildren())do p:Destroy()end end
@@ -296,10 +311,10 @@ if arg[4]=="field" then
     fill("net",25,"f0") fill("net",25,"ff",true)
     fill("sack",25) fill("auto",10) fill("bike",10)
     fill("scout",2) fill("crate",1) fill("bird",1) fill("deck",1)
-    items[119].ammo=8
+    items[119].ammo=7
     local encoded=b:compact(items)
     assert(#items==120 and #encoded<10000)
-    if capture then capture:write(json({seq=0,state={a=0,z=1,kit={v=73,w=0,life=8,seq=0,compact=encoded}}}),"\n") end
+    if capture then capture:write(json({seq=0,state={a=0,z=1,kit={v=73,build=74,w=0,life=8,seq=0,compact=encoded}}}),"\n") end
 end
 
 local addon=assert(loadfile("AXAHUB_TCK.lua","t",env))()
@@ -353,6 +368,7 @@ local function hold(n)
     input.InputEnded:fire(click)
 end
 if pairId then
+    ui.garage_audio.cb(nil,4)
     other.Character:FindFirstChild("HumanoidRootPart").CFrame=cf(60,3,50)
     return {
         step=step,toggle=ui.garage_toggle.cb,gear=gear,house=placeHouse,
@@ -518,12 +534,28 @@ if arg[4]=="field" then
     place("scout",0,-4) place("scout",4,-4) place("scout",-4,-4)
     assert(not item("scout",3))
     link()
+    ui.garage_audio.cb(nil,4)
+    assert(not named("Scout rotors"))
     api.key("B") step(12)
-    api.key("T") api.key("Z") step(15)
+    local motor=assert(named("Scout rotors"))
+    assert(motor.Looped and motor.IsPlaying and motor.Volume>0 and motor.Parent.Name=="Observer")
+    local pitch=motor.PlaybackSpeed
+    keys[Enum.KeyCode.W]=true step(16) keys={}
+    assert(motor.PlaybackSpeed>pitch and named("wind").IsPlaying)
+    ui.garage_audio.cb(nil,1) step(1)
+    assert(motor.dead and not motor.IsPlaying and not named("Scout rotors"))
+    ui.garage_audio.cb(nil,4) step(3)
+    motor=assert(named("Scout rotors"))
+    api.key("T") api.key("Z") step(8)
+    assert(named("click").IsPlaying and named("relay").IsPlaying)
+    step(7)
     assert(named("White hot") and cam.FieldOfView<50)
     api.key("M") step(12)
-    assert(named("Contact"))
+    assert(named("Contact") and named("chime").IsPlaying)
     api.key("X") step(12)
+    assert(motor.IsPlaying and not named("wind").IsPlaying)
+    api.key("B") step(4) api.key("X") step(6)
+    assert(named("Scout rotors")==motor)
     assert(not named("White hot") and named("Contact") and not root.Anchored)
     api.key("N") step(12) api.key("X")
     function workspace:Raycast(p,d,params)
@@ -531,7 +563,13 @@ if arg[4]=="field" then
         return cast(self,p,d,params)
     end
     step(12) assert(named("Contact"),"second line of sight")
+    local otherMotor
+    for _,p in ipairs(workspace:GetDescendants()) do
+        if p.Name=="Scout rotors" and p~=motor then otherMotor=p end
+    end
+    assert(otherMotor and otherMotor.IsPlaying)
     hit(item("scout",2),1,{4,1,-4}) step(14)
+    assert(otherMotor.dead and not otherMotor.IsPlaying and motor.IsPlaying)
     assert(not named("Contact") and item("scout",2).x)
     workspace.Raycast=cast
     reset()
@@ -552,20 +590,48 @@ if arg[4]=="field" then
     api.key("E") reset()
     place("bird",0,-5) assert(not item("bird"))
     place("deck",0,-5) place("bird",0,-5)
-    assert(item("bird") and item("deck"))
+    assert(item("bird").ammo==7 and item("deck") and own.kit.build==74)
+    local craft=named("TCK_bird")
+    local function caps()
+        local full,total=0,0
+        for _,p in ipairs(craft:GetDescendants()) do
+            if p.Name=="Rocket cap" then
+                total=total+1
+                if p.Transparency==0 then full=full+1 end
+            end
+        end
+        assert(total==7)
+        return full
+    end
+    local pieces=#craft:GetDescendants()
+    print("Little Bird descendants",pieces)
+    assert(pieces>300 and craft.ModelScale==1.4 and caps()==7 and named("Landing").Size.X==32)
+    assert(named("Flight display") and named("Optics mount"))
     api.key("E") step(13)
+    local function rel(p)return craft.WorldPivot:PointToObjectSpace(p.Position)end
+    assert((rel(cam.CFrame)-v(0,3.28,-.94)*1.4).Magnitude<.001)
+    assert((rel(root)-v(0,2.52,-.96)*1.4).Magnitude<.001)
+    api.key("C") step(3) assert(rel(cam.CFrame).Magnitude>20)
+    api.key("C") step(3)
     assert(own.kit.pilot==item("bird").i)
     keys[Enum.KeyCode.Space]=true step(23) keys={}
     assert(item("bird").f[2]>6)
-    api.key("One") hold(1) step(12) assert(item("bird").ammo==13)
-    hold(26) step(12) assert(item("bird").ammo<=10)
+    assert((rel(craft:FindFirstChild("Rotor").WorldPivot)-v(0,5.86,.16)*1.4).Magnitude<.001)
+    assert((rel(craft:FindFirstChild("Tail").WorldPivot)-v(.51,4.03,10.22)*1.4).Magnitude<.001)
+    api.key("One") hold(1) step(12) assert(item("bird").ammo==6 and caps()==6)
+    hold(95) step(12) assert(item("bird").ammo==0 and caps()==0)
+    hold(15) step(12) assert(item("bird").ammo==0 and caps()==0)
     keys[Enum.KeyCode.LeftControl]=true step(63) keys={}
     api.key("E") step(14)
     assert(not root.Anchored and not own.kit.pilot)
     local count=item("bird").ammo
-    root.CFrame=cf(9.5,3,4.5)
+    root.CFrame=cf(13,3,8)
     api.key("E") step(580) assert(item("bird").ammo==count)
-    step(42) assert(item("bird").ammo==count+1)
+    step(42) assert(item("bird").ammo==count+1 and caps()==1)
+    step(6*600+24)
+    assert(item("bird").ammo==7 and caps()==7)
+    api.key("E") step(615)
+    assert(item("bird").ammo==7 and caps()==7)
     local k=link()
     local bird=item("bird")
     for j=1,12 do hit(bird,3,{0,2,-5}) end
@@ -583,7 +649,7 @@ if arg[4]=="field" then
     hit(bird,1,{0,2,-5}) step(15) assert(item("bird").x)
     place("bird",0,-5)
     root.CFrame=cf(0,3,0) api.key("E") step(15)
-    hit(item("bird"),1,{0,3.3,-8.46},{0,3.3,-40}) step(18)
+    hit(item("bird"),1,{0,4.8,-10.04},{0,4.8,-40}) step(18)
     assert(own.kit.dead and not root.Anchored)
     print("Field equipment, resupply, structures, sensors, tracking, flights, armor and cooldown OK")
     for _,fn in ipairs(api.cleanup) do fn() end

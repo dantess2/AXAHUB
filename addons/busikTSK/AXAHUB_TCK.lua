@@ -1,4 +1,4 @@
--- busikTSK / Garage 7.3  •  AXAHUB API 9
+-- busikTSK / Garage 7.4  •  AXAHUB API 9
 -- Выбери транспорт, нажми «Сесть». E — выход / посадка рядом с транспортом.
 -- Самолёт: W/S — тяга и тормоз, A/D — курс, Space/Ctrl — вверх и вниз.
 -- E в воздухе — прыжок с парашютом.
@@ -7,7 +7,7 @@
 -- FPV: W/S — тяга, A/D — боковое движение, Space/Ctrl — высота, Q — тормоз.
 -- 1 / 2 — АК / РПГ. ЛКМ — огонь, ПКМ / Z — 2×, C — вид, R — смена магазина, X — убрать.
 -- Бусик: Ctrl в повороте — занос. Питбайк: Ctrl + W — свеча. E — выйти.
--- Синхронизация по кнопке для участников 7.3 на одном сервере. Для полёта нужны разрешённые игрой перемещения персонажа.
+-- Синхронизация по кнопке для участников 7.4 на одном сервере. Для полёта нужны разрешённые игрой перемещения персонажа.
 -- GLB 3837551058b5898614f194c9416fe342002f2112. При отсутствии сети и кэша
 -- используется встроенная геометрия фургона. Биплан работает автономно.
 local V, CF, A = Vector3.new, CFrame.new, CFrame.Angles
@@ -1679,6 +1679,40 @@ local function garageAudio(api,volume)
         if v.eq and high then v.high=high end
         if v.gain>.002 then playing[v]=true
         elseif playing[v] then stop(v) end
+    end
+    -- Spatial motor lives on each aircraft, including a teammate's. The wind
+    -- channel belongs to the viewer and is released on leaving the feed.
+    function self:scout(r,dt,viewing)
+        if self.closed or self.volume==0 or not r.launched or r.broken then
+            if r.motor then r.motor:Stop() r.motor:Destroy() r.motor=nil end
+            r.motorAt=nil
+            return
+        end
+        local p=r.base.Position
+        local d=r.motorAt and (p-r.motorAt)/math.max(.001,dt) or ZERO
+        r.motorAt=p
+        if not r.motor then
+            r.motor=make("Sound",r.core,{Name="Scout rotors",SoundId="rbxassetid://"..sounds.drone[1],
+                Looped=true,Volume=0,PlaybackSpeed=.76,RollOffMinDistance=6,RollOffMaxDistance=94})
+            r.motorSince=clock r.backup=false
+            r.motor:Play()
+        end
+        local s=r.motor
+        if s.IsLoaded==false and not r.backup and clock-r.motorSince>3 then
+            r.backup=true
+            s.SoundId="rbxassetid://"..sounds.drone[4]
+            s:Play()
+        end
+        local speed=clamp(d.Magnitude/60,0,1)
+        local load=clamp(.65*speed+clamp(d.Y/49,-1,1)*.35,-.3,1)
+        local pitch=1.09+.49*load+.014*math.sin(11*clock+r.id)
+        s.PlaybackSpeed=damp(s.PlaybackSpeed,pitch,6,dt)
+        s.Volume=damp(s.Volume,self.volume*(viewing and .19 or .245)*(1+speed*.61),7,dt)
+        if viewing then loop("wind",.57*speed*speed,.72+.58*speed,dt,-7) end
+    end
+    function self:leaveScout(lost)
+        if voices.wind then stop(voices.wind) end
+        self:one(lost and "chime" or "relay",.76,lost and .54 or .78,0,.4)
     end
     function self:motor(speed,gas,dt)
         local load=clamp(abs(speed)/61,0,1)
@@ -4930,7 +4964,7 @@ local field={
     net={2.5/.28,.09,5/.28,25},canopy={2.5/.28,2.5/.28,9,25},
     house={16.5,13.5,20,10},cottage={10.5,9,13,10},
     sack={.5/.28,.5/.28,1/.28,25},wall={6,.51,7.2,10},
-    battery={3,6,6,2},scout={1,1,1,2},scope={2,2,7,2},deck={12,12,.32,1},bird={3.5,5,6,1},
+    battery={3,6,6,2},scout={1,1,1,2},scope={2,2,7,2},deck={16,16,.32,1},bird={5.5,8,8.6,1},
     barricade={4,1.1,3.8,10},lamp={1,1,8,6},bridge={2.6,8,.52,6},
     ramp={3,6,4,6},tower={3.5,3.5,12,4}
 }
@@ -4944,7 +4978,251 @@ local function tag(parent,part,name,text,color,offset,distance)
         Font=Enum.Font.GothamBold,TextStrokeTransparency=.12,TextSize=17,BackgroundTransparency=1})
     return flag,label
 end
-local function fieldModel(k,base)
+-- Build around the skid datum. All dimensions below (including hit volumes)
+-- are in airframe space. Only the completed assembly and world poses scale.
+local birdSpec={
+    scale=1.4, capacity=7, seat=V(0,2.52,-.96), eye=V(0,3.28,-.94),
+    main=V(0,5.86,.16), tail=V(.51,4.03,10.22)
+}
+local function littleBird(r,box,preview)
+    local root=r.root
+    local shell,edge,shadow=rgb(56,66,59),rgb(80,90,77),rgb(35,42,38)
+    local rubber,alloy,cloth=rgb(20,25,26),rgb(139,151,146),rgb(68,77,65)
+    local sin,cos=math.sin,math.cos
+    local function oval(n,c,x,y,z,w,h,d,m)
+        local p=box(n,c,x,y,z,w,h,d,m)
+        make("SpecialMesh",p,{MeshType=Enum.MeshType.Sphere})
+        return p
+    end
+    local function pin(n,c,x,y,z,len,d)
+        return box(n,c,x,y,z,len,d,d,metal,nil,Enum.PartType.Cylinder)
+    end
+    local function line(n,c,a,b,d)
+        return tube(root,n,c,CFrame.lookAt((a+b)*.5,b),(a-b).Magnitude+.015,d)
+    end
+    local function arc(n,c,segments,point,d)
+        local a=point(0)
+        for i=1,segments do
+            local b=point(i/segments)
+            line(n,c,a,b,d)
+            a=b
+        end
+    end
+    local function stencil(p,face,text,col)
+        if preview then return end
+        local screen=make("SurfaceGui",p,{Name="Stencil",Face=face,CanvasSize=Vector2.new(420,112),
+            LightInfluence=.55,MaxDistance=100})
+        return make("TextLabel",screen,{Size=UDim2.fromScale(.96,.92),Position=UDim2.fromScale(.02,.04),
+            BackgroundTransparency=1,Text=text,TextColor3=col,TextScaled=true,Font=Enum.Font.GothamBold})
+    end
+    r.scale=birdSpec.scale
+    r.ammo=birdSpec.capacity r.damage=0 r.rounds={} r.indicators={} r.needles={}
+    -- Separate the engine volume from the cabin so the pilot has an open sight line.
+    r.core=oval("Fuselage",shell,0,2.69,1.74,4.31,4.19,3.54)
+    oval("Keel",shadow,0,1.39,-.41,3.94,1.63,5.38)
+    oval("Nose",shell,0,1.71,-2.04,3.61,1.19,2.84)
+    box("Floor",shadow,0,1.63,-.73,3.55,.18,3.32)
+    box("Firewall",shadow,0,2.86,.06,3.56,2.33,.16)
+    oval("Crown",shell,0,4.38,-.75,3.52,.84,3.83)
+    oval("Gearbox cowl",shadow,0,4.58,.71,2.74,.94,3.36)
+    r.glass=oval("Canopy",rgb(97,138,150),0,2.85,-1.34,4.24,3.86,4.54,material.Glass)
+    r.glass.Transparency=.58 r.glass.Reflectance=.13
+    -- Follow the elliptical canopy with a double sill and an unbroken centre view.
+    local function dome(a,e)
+        return V(2.15*sin(a)*cos(e),2.85+1.953*sin(e),-1.34-2.31*cos(a)*cos(e))
+    end
+    arc("Windshield gasket",rubber,16,function(t)return dome((t-.5)*3.6,-.38) end,.115)
+    arc("Windscreen rail",edge,16,function(t)return dome((t-.5)*3.6,-.44) end,.081)
+    arc("Brow",shadow,12,function(t)return dome((t-.5)*3.36,.98) end,.137)
+    for _,q in ipairs(sides) do
+        arc("A pillar",shadow,7,function(t)return dome(q*(.91-.17*t),-.41+1.57*t) end,.105)
+        arc("Door frame",edge,9,function(t)return dome(q*1.83,-.55+1.91*t) end,.133)
+        line("Door post",shadow,V(q*1.77,1.57,.14),V(q*1.69,4.07,.21),.17)
+        line("Door sill",shell,V(q*1.77,1.57,.14),dome(q*1.45,-.58),.16)
+        line("Grab handle",alloy,dome(q*1.57,-.18),dome(q*1.72,-.18),.058)
+        arc("Wiper",rubber,4,function(t)return dome(q*(.09+.51*t),-.37+t*.14) end,.038)
+        oval("Sweep pivot",shadow,q*.18,2.14,-3.47,.118,.112,.12)
+        arc("Wiper blade",black,3,function(t)return dome(q*(.47+.31*t),-.28+.11*t) end,.043)
+        line("Frame brace",shadow,dome(1.83*q,.16),V(1.77*q,3.35,.15),.13)
+        box("Hinge",alloy,q*1.835,3.35,.12,.072,.23,.17)
+        -- Turbine access, inset slats, service hardware and twin exhausts.
+        box("Access panel",shadow,q*2.02,2.87,1.19,.12,1.39,1.63)
+        box("Panel skin",shell,q*2.09,2.86,1.2,.044,1.3,1.52)
+        box("Intake",rubber,q*2.12,3.17,1.23,.04,.5,1.24)
+        for j=-3,3 do
+            box("Louvre",edge,q*2.16,3.17,1.23+j*.17,.052,.48,.074,metal,A(.26,0,0))
+        end
+        local plate=box("Side number",shadow,q*2.13,2.59,1.22,.04,.34,1.2)
+        stencil(plate,q>0 and Enum.NormalId.Right or Enum.NormalId.Left,"AX  •  07",rgb(201,200,170))
+        for _,z in ipairs({.53,1.87}) do
+            for _,y in ipairs({2.32,3.4}) do pin("Fastener",alloy,q*2.127,y,z,.04,.058) end
+        end
+        pin("Fuel port",shadow,q*1.86,2.99,2.11,.16,.41)
+        pin("Fuel cap",edge,q*1.96,2.99,2.11,.077,.3)
+        local jet=CF(q*.88,4.05,2.46)*A(-.14,q*.09,0)
+        tube(root,"Heat shield",shadow,jet,1.27,.81)
+        tube(root,"Turbine duct",steel,jet*CF(0,0,.49),.69,.67)
+        tube(root,"Exhaust lip",alloy,jet*CF(0,0,.83),.09,.71)
+        tube(root,"Exhaust bore",black,jet*CF(0,0,.88),.035,.59)
+        -- Skids with curved toes, two-piece arches, attachment cuffs and textured steps.
+        tube(root,"Skid",shadow,CF(q*2.12,.14,.12),6.36,.28)
+        arc("Toe",shadow,4,function(t)return V(q*2.12,.14+.55*t*t,-3.04-.83*t) end,.273)
+        oval("Toe plug",rubber,q*2.12,.68,-3.87,.28,.28,.28)
+        for _,j in ipairs(sides) do
+            local z=j*1.79
+            local ankle=V(q*2.12,.19,z)
+            local elbow=V(q*1.87,.86,z*.95)
+            line("Landing strut",edge,ankle,elbow,.179)
+            line("Cross tube",shell,elbow,V(q*.78,1.31,z*.86),.196)
+            tube(root,"Saddle",rubber,CF(q*2.12,.18,z),.38,.35)
+            tube(root,"Clamp",alloy,CF(q*2.12,.18,z),.113,.364)
+            line("Step mount",steel,elbow,V(q*2.39,.74,z*.67),.081)
+        end
+        box("Step",shadow,q*2.39,.77,0,.42,.089,2.79)
+        for i=-4,4 do box("Tread",steel,q*2.39,.82,.29*i,.34,.026,.097) end
+        box("Pylon",shell,q*2.51,2.37,.16,2.47,.24,1.45)
+        box("Pylon trim",edge,q*2.57,2.39,-.58,2.31,.17,.12)
+        line("Pylon brace",shadow,V(q*1.71,1.38,1.08),V(q*3.34,2.26,.62),.146)
+        box("Position lamp",q<0 and red or mint,q*3.79,2.39,-.45,.16,.12,.19,neon)
+    end
+
+    -- One seven-cell rack on the right, optics and landing lamp on the left.
+    local rack=V(3.21,1.66,-.32)
+    tube(root,"Launcher",shell,CF(rack),3.41,1.29)
+    for _,q in ipairs(sides) do
+        box("Cradle",shadow,rack.X,2.25,rack.Z+q*.96,.61,.23,.3)
+        tube(root,"Band",steel,CF(rack+V(0,0,q*.96)),.126,1.335)
+        tube(root,"End ring",edge,CF(rack+V(0,0,q*1.72)),.16,1.33)
+    end
+    for i=1,birdSpec.capacity do
+        local d=i==1 and 0 or .395
+        local a=(i-2)*pi/3
+        local at=CF(rack+V(d*cos(a),d*sin(a),0))
+        tube(root,"Sleeve",alloy,at*CF(0,0,-1.81),.068,.357)
+        tube(root,"Empty cell",black,at*CF(0,0,-1.85),.045,.305)
+        tube(root,"Vent",rubber,at*CF(0,0,1.81),.037,.32)
+        r.rounds[i]=tube(root,"Rocket cap",khaki,at*CF(0,0,-1.9),.088,.244)
+    end
+    box("Optics mount",shadow,-3.15,2.12,-.36,1.04,.45,1.15)
+    for _,q in ipairs(sides) do
+        box("Gimbal fork",edge,-3.15+q*.57,1.78,-.51,.115,.85,.53)
+        pin("Bearing",steel,-3.15+q*.65,1.58,-.51,.09,.29)
+    end
+    oval("Sensor turret",shell,-3.15,1.59,-.57,1.12,1.15,1.13)
+    for i=1,2 do
+        local x,y=-3.67+i*.339,1.66-(i-1)*.14
+        local at=CF(x,y,-1.085)
+        tube(root,"Lens barrel",black,at,.18,i==1 and .45 or .31)
+        tube(root,"Coating",i==1 and sky or bulb,at*CF(0,0,-.099),.024,i==1 and .35 or .226)
+        tube(root,"Glint",mint,at*CF(.038,.042,-.118),.025,.053)
+    end
+    oval("Chin lamp housing",shadow,0,1.42,-3.18,.66,.55,.49)
+    tube(root,"Landing light",bulb,CF(0,1.4,-3.38),.048,.35).Material=neon
+    -- Recessed cockpit with worn pads, harness, controls and powered instruments.
+    if not preview then
+        box("Bucket",rubber,0,1.92,-.87,1.83,.4,1.25)
+        box("Seat pad",cloth,0,2.12,-.89,1.67,.17,1.13,material.Fabric)
+        box("Seat back",rubber,0,2.86,-.27,1.74,1.68,.22,metal,A(.09,0,0))
+        box("Headrest",shadow,0,3.69,-.32,.93,.58,.36)
+        for _,q in ipairs(sides) do
+            box("Harness",khaki,q*.43,2.95,-.43,.144,1.37,.052,material.Fabric,A(.095,0,-q*.1))
+            box("Buckle",steel,q*.42,2.81,-.462,.191,.17,.061)
+            box("Side bolster",cloth,q*.83,2.4,-.78,.17,.44,.96,material.Fabric)
+            box("Pedal",steel,q*.44,1.92,-2.14,.48,.12,.43,metal,A(.38,0,0))
+            line("Pedal linkage",alloy,V(q*.44,1.71,-1.89),V(q*.44,1.92,-2.14),.07)
+        end
+        line("Collective",rubber,V(-.98,1.8,-.52),V(-1.07,2.48,-1.54),.088)
+        line("Cyclic",steel,V(0,1.67,-1.78),V(0,2.44,-1.61),.086)
+        box("Grip",rubber,0,2.5,-1.61,.14,.27,.15)
+        box("Switch",red,.06,2.61,-1.6,.062,.054,.072)
+        box("Console",shadow,0,2.21,-2.73,2.41,.84,.49)
+        box("Glare shield",rubber,0,2.65,-2.73,2.54,.088,.63)
+        local mfd=box("Flight display",black,0,2.466,-2.466,1.07,.256,.047)
+        r.display=stencil(mfd,Enum.NormalId.Back,"AX  /  07",mint)
+        for i=1,birdSpec.capacity do
+            r.indicators[i]=box("Rack lamp",mint,(i-4)*.14,2.288,-2.46,.099,.063,.052,neon)
+        end
+        for _,q in ipairs(sides) do
+            local x=.865*q
+            tube(root,"Dial rim",alloy,CF(x,2.38,-2.46),.072,.454)
+            tube(root,"Gauge",black,CF(x,2.38,-2.414),.021,.39)
+            for i=-3,3 do
+                local at=CF(x,2.38,-2.396)*A(0,0,i*.65)*CF(0,.154,0)
+                piece(root,"Tick",i==3 and red or ink,at,V(.021,.046,.023),smooth)
+            end
+            local pivot=V(x,2.38,-2.379)
+            local needle=piece(root,"Needle",amber,CF(pivot)*A(0,0,1.95)*CF(0,.06,0),V(.023,.16,.022),neon)
+            r.needles[q]={part=needle,pivot=pivot*r.scale}
+            for i=1,5 do
+                local xx=q*(.52+i*.11)
+                box("Toggle",i==5 and amber or steel,xx,2.067,-2.43,.061,.084,.093)
+            end
+        end
+    end
+
+    -- Taper the boom toward the gearbox. Bands, fins and the rotor share its end datum.
+    local function boom(t)return V(0,3.23+.8*t,2.37+7.85*t) end
+    for i=1,8 do
+        local t=(i-1)/8
+        local d=1.04-.62*t
+        line("Tail boom",i%2==0 and shell or rgb(60,70,62),boom(t),boom(i/8),d)
+        line("Joint",shadow,boom(t),boom(t+.01),d+.045)
+    end
+    line("Tail drive",edge,boom(.03)+UP*.49,boom(.97)+UP*.25,.123)
+    for _,q in ipairs(sides) do
+        local label=box("Tail code",shell,q*.451,3.53,5.04,.035,.418,1.68,metal,A(-.101,-q*.047,0))
+        stencil(label,q>0 and Enum.NormalId.Right or Enum.NormalId.Left,"LB - 07",khaki)
+        box("Horizontal stabilizer",shell,q*1.14,3.85,8.64,2.42,.104,1.06,metal,A(0,-q*.11,q*.037))
+        box("Endplate",shadow,q*2.35,3.93,8.78,.088,.56,1.06,metal,A(.21,0,0))
+        box("Tip marking",khaki,q*2.25,3.95,8.77,.111,.063,1.05)
+    end
+    for _,t in ipairs({.78,.803}) do
+        line("Tail visibility band",khaki,boom(t),boom(t+.012),.616)
+    end
+    box("Vertical stabilizer",shell,0,4.22,10.06,.186,3.21,1.14,metal,A(.32,0,0))
+    box("Rudder",shadow,0,4.22,10.736,.144,3.14,.24,metal,A(.32,0,0))
+    box("Tail flash",khaki,0,5.44,10.46,.204,.169,1.17,metal,A(.32,0,0))
+    r.beacon=box("Beacon",red,0,5.806,10.58,.15,.126,.22,metal)
+    line("Tail guard",steel,V(0,3.79,9.12),V(0,1.63,10.91),.082)
+    line("Tail guard brace",steel,V(0,2.73,9.62),V(0,1.63,10.91),.062)
+    line("Antenna",rubber,V(0,3.05,3.17),V(0,1.34,4.82),.053)
+    pin("Tail gearbox",shadow,.09,4.03,10.22,.63,.49)
+    pin("Tail shaft",alloy,.39,4.03,10.22,.35,.17)
+    for i,s in ipairs({{4.93,.36,1.07},{5.22,.6,.34},{5.33,.12,.96},{5.49,.145,.71},{5.65,.34,.263}}) do
+        tube(root,"Mast",i%2==0 and alloy or shadow,CF(0,s[1],.16)*A(pi/2,0,0),s[2],s[3])
+    end
+    for i=1,3 do
+        local at=CF(0,0,.16)*A(0,2*pi*i/3,0)
+        line("Servo",steel,at*V(.68,4.82,0),at*V(.393,5.34,0),.104)
+    end
+    r.rotor=unit("Rotor",root) r.tail=unit("Tail",root)
+    tube(r.rotor,"Rotor head",steel,A(pi/2,0,0),.24,.71)
+    tube(r.rotor,"Hub cap",shell,CF(0,.144,0)*A(pi/2,0,0),.139,.53)
+    for i=1,5 do
+        local at=A(0,2*pi*i/5,0)
+        piece(r.rotor,"Grip",edge,at*CF(.638,0,0),V(.82,.14,.22),metal)
+        tube(r.rotor,"Pivot",alloy,at*CF(.64,.02,0)*A(pi/2,0,0),.16,.16)
+        rod(r.rotor,"Pitch link",alloy,at*V(.36,-.37,.09),at*V(.77,0,.09),.056,.057)
+        local blade=at*CF(.965,0,0)*A(.084,0,.019)
+        piece(r.rotor,"Spar",shadow,blade*CF(3.27,0,0),V(6.56,.069,.417),metal)
+        piece(r.rotor,"Outer blade",rubber,blade*CF(7.5,0,.042),V(1.91,.067,.335),metal)
+        piece(r.rotor,"Tip",khaki,blade*CF(8.552,0,.042),V(.209,.069,.335),metal)
+    end
+    tube(r.tail,"Tail hub",alloy,A(0,pi/2,0),.217,.37)
+    for _,q in ipairs(sides) do
+        piece(r.tail,"Tail blade",shadow,CF(0,0,q*.7),V(.078,.173,1.36),metal)
+        piece(r.tail,"Safety stripe",ink,CF(0,0,q*1.32),V(.08,.174,.107),metal)
+        piece(r.tail,"Blade tip",red,CF(0,0,q*1.46),V(.078,.174,.17),metal)
+    end
+    r.rotor:PivotTo(CF(birdSpec.main))
+    r.tail:PivotTo(CF(birdSpec.tail))
+    root:ScaleTo(r.scale)
+    r.boxes={{V(0,2.65,-.13),V(1.98,1.98,2.77)},{V(0,2.84,-3.24),V(1.46,1.33,.36)},
+        {V(0,3.61,6.42),V(.414,.63,3.81)},{V(0,4.13,10.22),V(.23,1.73,.79)},
+        {V(3.21,1.68,-.32),V(.65,.75,1.81)},{V(-3.13,1.88,-.24),V(.73,.84,.93)}}
+end
+
+local function fieldModel(k,base,preview)
     local root=unit("TCK_"..k,workspace)
     local r={root=root,base=base,scale=1,boxes={}}
     local function box(n,c,x,y,z,w,h,d,m,rot,shape,solid)
@@ -5005,16 +5283,16 @@ local function fieldModel(k,base)
         box("Platform",khaki,0,9.12,0,7,.4,7,material.Wood,nil,nil,true)
         make("TrussPart",root,{Name="Ladder",Size=V(2,10,2),Anchored=true,Color=olive,CFrame=CF(0,5,4.35)})
     elseif k=="deck" then
-        box("Landing",rgb(62,69,67),0,.14,0,24,.28,24,material.Concrete,nil,nil,true)
+        box("Landing",rgb(62,69,67),0,.14,0,32,.28,32,material.Concrete,nil,nil,true)
         for i=1,36 do
-            local at=A(0,pi*i/18,0)*CF(0,.29,8.5)
-            piece(root,"Circle",ink,at,V(1.52,.04,.32))
+            local at=A(0,pi*i/18,0)*CF(0,.29,11.65)
+            piece(root,"Circle",ink,at,V(2.07,.04,.41))
             if i%3==0 then piece(root,"Beacon",mint,at*CF(0,.04,2.6),V(.4,.1,.4),neon) end
         end
-        for _,q in ipairs(sides) do box("H",ink,q*2,.3,0,.89,.05,8) end
-        box("H",ink,0,.3,0,4,.05,.91)
-        r.supply=box("Flight supplies",olive,9.5,1.43,9.5,3.2,2.3,3,metal,nil,nil,true)
-        for _,q in ipairs(sides) do box("Strap",khaki,9.5+q,.01+1.43,9.5,.32,2.36,3.06) end
+        for _,q in ipairs(sides) do box("H",ink,q*2.7,.3,0,1.14,.05,10.6) end
+        box("H",ink,0,.3,0,5.4,.05,1.15)
+        r.supply=box("Flight supplies",olive,13,1.43,13,3.2,2.3,3,metal,nil,nil,true)
+        for _,q in ipairs(sides) do box("Strap",khaki,13+q,1.44,13,.32,2.36,3.06) end
         if base then r.sign,r.stock=tag(root,r.supply,"Armory","E   •   70 mm",mint,2.2,48) end
     elseif k=="scope" then
         box("Power unit",olive,0,.65,0,3.6,1.3,3)
@@ -5072,45 +5350,7 @@ local function fieldModel(k,base)
         r.rack:PivotTo(CF(0,4.76,2.13)*A(.51,0,0))
         r.boxes={{V(0,2.45,0),V(2.92,2.45,5.84)},{V(0,5,2),V(2.4,1,4.6)}}
     elseif k=="bird" then
-        local shell=rgb(51,60,55)
-        r.ammo=14 r.damage=0 r.rounds={}
-        r.core=box("Fuselage",shell,0,2.58,.57,4.42,4.18,5.72,metal,nil,Enum.PartType.Ball)
-        box("Belly",dark,0,1.44,-.96,3.95,1.41,4.15,metal,nil,Enum.PartType.Ball)
-        r.glass=box("Canopy",rgb(108,150,159),0,2.87,-1.46,4.25,3.61,4.06,material.Glass,nil,Enum.PartType.Ball)
-        r.glass.Transparency=.52
-        box("Chin",shell,0,1.94,-2.52,2.77,.58,1.72)
-        box("Dash",black,0,2.35,-2.33,2.56,.54,.35)
-        for i=-3,3 do tube(root,"Instrument",i%2==0 and mint or steel,CF(i*.29,2.39,-2.13),.04,.18) end
-        box("Boom",shell,0,3.14,6.36,.71,.83,8.64,metal,A(.09,0,0))
-        box("Fin",olive,0,4.05,10.22,.21,3.46,1.53,metal,A(.22,0,0))
-        box("Stabilizer",dark,0,3.61,9.57,4.21,.14,1.21)
-        box("Engine",dark,0,4.37,.96,2.6,.88,3.37,metal,nil,Enum.PartType.Ball)
-        box("Mast",steel,0,5.08,.16,.34,1.48,.34)
-        for _,q in ipairs(sides) do
-            rod(root,"Frame",dark,V(q*1.62,1.59,-2.11),V(q*1.47,4.26,-1.81),.14,.14)
-            tube(root,"Exhaust",black,CF(q*.86,4.31,2.5),1.09,.61)
-            tube(root,"Skid",dark,CF(q*2.1,.18,0),6.63,.24)
-            for _,z in ipairs({-1.87,1.87}) do rod(root,"Strut",steel,V(q*2.1,.17,z),V(q,1.76,z),.17,.17) end
-            box("Wing",shell,q*2.55,2.43,.04,2.3,.27,1.53)
-            tube(root,"Pod",olive,CF(q*3.18,2.01,-.25),3.81,1.31)
-            for i=0,6 do
-                local d=i==0 and 0 or .395
-                local x,y=q*3.18+math.cos(i*pi/3)*d,2.01+math.sin(i*pi/3)*d
-                tube(root,"Port",black,CF(x,y,-2.19),.084,.34)
-                r.rounds[i*2+(q==1 and 2 or 1)]=tube(root,"Cap",khaki,CF(x,y,-2.25),.061,.26)
-            end
-            box("Nav",q<0 and red or mint,q*3.73,2.56,.34,.16,.15,.19,neon)
-        end
-        r.rotor=unit("Rotor",root) r.tail=unit("Tail",root)
-        for i=1,5 do
-            local angle=A(0,2*pi*i/5,0)
-            piece(r.rotor,"Blade",tire,angle*CF(5,0,0),V(9,.08,.42),metal)
-            piece(r.rotor,"Tip",ink,angle*CF(9.42,0,0),V(.42,.09,.43))
-        end
-        for i=1,2 do piece(r.tail,"Tail blade",dark,A(i*pi/2,0,0),V(.09,.15,2.94),metal) end
-        r.rotor:PivotTo(CF(0,5.75,.16)) r.tail:PivotTo(CF(.32,4,10.3))
-        r.boxes={{V(0,2.54,-.29),V(2.1,1.98,3.17)},{V(0,3.24,6.6),V(.42,.55,4.24)},
-            {V(0,4.1,10.16),V(.21,1.8,.83)},{V(0,2,0),V(3.76,.55,1.8)}}
+        littleBird(r,box,preview)
     end
     root:PivotTo(base)
     return r
@@ -5155,7 +5395,7 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
             r={root=root,base=at,scale=1,boxes={{V(0,1.24,0),V(1.88,1.24,1.3)}}}
             if i~=0 then r.sign=tag(root,lid,"Owner",tostring((player or user).Name),ink,1.3,65) end
         elseif kind=="house" or kind=="net" or kind=="wall" then r=structure(kind,at,i,alt,legacy)
-        else r=fieldModel(kind,at) end
+        else r=fieldModel(kind,at,i==0) end
         r.id,r.slot=i,kind
         return r
     end
@@ -5252,7 +5492,7 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         local i=id()
         while b.items[i] do i=id() end
         local r=create(k,at,i,alt)
-        if k=="bird" then r.ammo=b.storedRockets or 14 b.storedRockets=nil end
+        if k=="bird" then r.ammo=math.min(b.storedRockets or birdSpec.capacity,birdSpec.capacity) b.storedRockets=nil end
 
         b.items[i]=r
         scene.dirty=true
@@ -5272,6 +5512,7 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         if r.broken then return end
         scene.dirty=true
         r.broken=true
+        if r.slot=="scout" then audio:scout(r,0,false) end
         if r.sign then r.sign:Destroy() r.sign=nil end
         if r.slot=="lamp" then
             local lamp=r.root:FindFirstChild("Flood")
@@ -5295,7 +5536,8 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         end
         r.root.Name="TCK_Scrap"
         for _,part in ipairs(r.root:GetDescendants()) do
-            if part:IsA("BasePart") then
+            if part:IsA("SurfaceGui") then part.Enabled=false
+            elseif part:IsA("BasePart") then
                 local p=r.base:PointToObjectSpace(part.Position)
                 part.CanCollide=false part.CanQuery=false
                 part.Color=dark
@@ -5351,7 +5593,7 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
             root.AssemblyAngularVelocity=ZERO
             local at=m.flat
             for _,side in ipairs(sides) do
-                local exit=at*V(side*3.4,4,0)
+                local exit=at*V(side*(m.clearance or 3.4),4,0)
                 local floor=ground(exit,8)
                 if floor and floor.Normal.Y>.7 and not workspace:Raycast(root.Position,exit-root.Position,b.ray) then
                     root.CFrame=CF(floor.Position+UP*m.foot)*at.Rotation
@@ -5956,7 +6198,7 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         for _,r in ipairs(b.order) do
             if r.slot=="deck" and live(r) then
                 local v=r.base:PointToObjectSpace(at.Position)
-                if math.max(abs(v.X),abs(v.Z))<7 and abs(v.Y-.28)<.7 then return r end
+                if math.max(abs(v.X),abs(v.Z))<9.5 and abs(v.Y-.28)<.7 then return r end
             end
         end
     end
@@ -6019,7 +6261,7 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
                 ok=true
                 for _,p in pairs(scene.peers) do
                     for _,r in pairs(p.items or {}) do
-                        if r.slot=="bird" and live(r) and (r.base.Position-at.Position).Magnitude<10 then ok=false end
+                        if r.slot=="bird" and live(r) and (r.base.Position-at.Position).Magnitude<14 then ok=false end
                     end
                 end
             else ok=false end
@@ -6064,6 +6306,7 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
     end
 
     local function moveItem(r,at)
+        if r.base==at then return end
         r.base=at
         r.root:PivotTo(at)
         scene.dirty=true
@@ -6071,14 +6314,31 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
     local function fieldPose(r,dt)
         if r.broken or r.slot=="bike" then return end
         if r.goal then
-            local at=r.base:Lerp(r.goal,1-math.exp(-dt*20))
-            r.base=at r.root:PivotTo(at)
+            local goal=r.goal
+            if (r.base.Position-goal.Position).Magnitude<.002 and
+                (r.base.LookVector-goal.LookVector).Magnitude<.001 and
+                (r.base.UpVector-goal.UpVector).Magnitude<.001 then
+                r.goal=nil
+            else
+                goal=r.base:Lerp(goal,1-math.exp(-dt*20))
+            end
+            if r.base~=goal then r.base=goal r.root:PivotTo(goal) end
         end
-        if r.rotor then
-            r.spin=damp(r.spin or 0,r.flying and 31 or 0,3.8,dt)
-            r.phase=((r.phase or 0)+dt*r.spin)%(pi*2)
-            r.rotor:PivotTo(r.base*CF(0,5.75,.16)*A(0,r.phase,0))
-            r.tail:PivotTo(r.base*CF(.32,4,10.3)*A(r.phase*3,0,0))
+        if r.slot=="scout" then
+            audio:scout(r,dt,b.control==r)
+        elseif r.rotor then
+            local light=r.flying and scene.now%1.35<.14
+            if light~=r.lit then
+                r.beacon.Material=light and neon or metal
+                r.lit=light
+            end
+            if r.flying or (r.spin or 0)>0 then
+                r.spin=damp(r.spin or 0,r.flying and 31 or 0,3.8,dt)
+                if not r.flying and r.spin<.02 then r.spin=0 end
+                r.phase=((r.phase or 0)+dt*r.spin)%(pi*2)
+                r.rotor:PivotTo(r.base*CF(birdSpec.main*r.scale)*A(0,r.phase,0))
+                r.tail:PivotTo(r.base*CF(birdSpec.tail*r.scale)*A(r.phase*3,0,0))
+            end
         elseif r.dish then
             r.dish:PivotTo(r.base*CF(0,6,0)*A(0,-scene.now*pi*.5,0))
         elseif r.rack and r.dir and r.dir.Magnitude>.01 then
@@ -6086,7 +6346,12 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
             r.rack:PivotTo(CFrame.lookAt(at,at+r.dir)*A(.51,0,0))
         end
         if r.rounds and r.drawn~=r.ammo then
-            for i,round in ipairs(r.rounds) do round.Transparency=i<=r.ammo and 0 or 1 end
+            for i,round in ipairs(r.rounds) do
+                round.Transparency=i<=r.ammo and 0 or 1
+                local lamp=r.indicators and r.indicators[i]
+                if lamp then lamp.Color=i<=r.ammo and mint or dark end
+            end
+            if r.display then r.display.Text=string.format("RKT   %02d / %02d",r.ammo,birdSpec.capacity) end
             r.drawn=r.ammo
         end
     end
@@ -6132,6 +6397,7 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         end
         if b.marker then b.marker:Destroy() b.marker=nil end
         b.mark=chosen
+        audio:one(chosen and "chime" or "relay",.82,chosen and 1.53 or .61,0,.43)
         if not chosen then info("Цель не видна","No visible target") end
         b.checkAt=0
     end
@@ -6249,9 +6515,13 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         if r.slot=="bird" then
             r.flying=false
             if r.engine then r.engine:Stop() end
+            for _,n in pairs(r.needles) do
+                n.part.CFrame=r.base*CF(n.pivot)*A(0,0,1.95)*CF(0,.06*r.scale,0)
+            end
             if r.glass then r.glass.LocalTransparencyModifier=0 end
         end
         if r.slot=="scout" then
+            audio:leaveScout(r.broken)
             for _,p in ipairs(r.root:GetDescendants()) do if p:IsA("BasePart") then p.LocalTransparencyModifier=0 end end
         end
         local c=self.savedCamera
@@ -6278,14 +6548,17 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         b.pitch=r.pitch or (r.slot=="bird" and -.1 or 0)
         b.third=false
         if r.slot=="bird" then
-            r.flying=true r.grounded=true
+            r.flying=true r.grounded=true b.seat.clearance=4.95*r.scale
             if not r.engine then
                 r.engine=make("Sound",r.core,{Name="Turbine",SoundId="rbxassetid://"..sounds.propeller[1],
                     Looped=true,Volume=audio.volume*.34,PlaybackSpeed=.61,RollOffMinDistance=14,RollOffMaxDistance=135})
             end
             r.engine:Play()
         elseif r.slot=="scout" then
-            if not r.launched then
+            if r.launched then
+                audio:one("chime",.57,1.28,0,.38)
+            else
+                audio:one("launch",.39,1.45,0,.64)
                 local clear=workspace:Raycast(r.base.Position+UP*.4,UP*4,b.ray)
                 if not clear then moveItem(r,r.base+UP*4) end
             end
@@ -6304,12 +6577,12 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
     function b:fieldHit(r,s,z,from)
         if s.k==5 or (r.base.Position-z).Magnitude>21 then return false end
         if r.slot=="bird" then
-            local hit=r.base:PointToObjectSpace(z)
+            local hit=r.base:PointToObjectSpace(z)/r.scale
             local actor=b.control==r
             if s.k==1 and hit.Z< -3 and hit.Y>2.42 and hit.Y<4.2 and abs(hit.X)<1.86 then
                 if not r.cracked then r.cracked=true b:shatter(r.glass) r.glass.Transparency=.88 end
                 local a=pos(s.a)
-                local pilot=r.base*V(0,3,-.93)
+                local pilot=r.base*(birdSpec.seat*r.scale+UP*.94)
                 if actor and (z-a).Magnitude>.01 then
                     local dir=(z-a).Unit
                     if (pilot-z-dir*math.max(0,(pilot-z):Dot(dir))).Magnitude<.96 then
@@ -6395,8 +6668,12 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         elseif key==K.T then
             if self.thermal then clearHeat()
             else self.thermal=make("ColorCorrectionEffect",workspace.CurrentCamera,{Name="White hot",Saturation=-1,Contrast=.37,Brightness=-.17}) end
+            audio:one("relay",.69,self.thermal and 1.47 or .86,0,.31)
         elseif key==K.M then markTarget(r)
-        elseif key==K.Z then self.zoomStep=self.zoomStep%4+1 end
+        elseif key==K.Z then
+            self.zoomStep=self.zoomStep%4+1
+            audio:one("click",.84,.77+.21*self.zoomStep,0,.21)
+        end
         return true
     end
     local function overlay(r,cam)
@@ -6421,7 +6698,7 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
                 b.pin.Position=UDim2.fromOffset(px.X,px.Y)
             end
         else
-            local count=bird and fmt("%02d / 14  •  %d%%",r.ammo,math.ceil((520-r.damage)/5.2)) or
+            local count=bird and fmt("%02d / %d  •  %d%%",r.ammo,birdSpec.capacity,math.ceil((520-r.damage)/5.2)) or
                 ((b.thermal and "IR  WHOT" or "EO").."   ×"..2^(b.zoomStep-1))
             b.header.Text=(bird and "LITTLE BIRD   /   " or "UAV   /   ")..count
             b.telemetry.Text=fmt("HDG %03d°    ALT %03d m    %03d km/h",math.floor(math.deg(-b.yaw)%360),math.floor((b.alt or 0)*.28),math.floor(b.speed.Magnitude*1.008))
@@ -6446,8 +6723,8 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         b.speed=b.speed:Lerp(v,1-math.exp(-dt*(bird and 3.6 or 6)))
         local prev=r.base.Position
         local p=prev+b.speed*dt
-        local height=bird and 2.71 or .61
-        local size=bird and V(4.5,4.52,6.1) or V(1.7,.74,1.7)
+        local height=bird and 2.71*r.scale or .61
+        local size=bird and V(4.5,4.52,7.15)*r.scale or V(1.7,.74,1.7)
         local drift=p-prev
         if drift.Magnitude>.001 then
             local wall=workspace:Blockcast(CF(prev+UP*height)*flat,size,drift,b.ray)
@@ -6467,12 +6744,20 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
             local seat=b.seat
             r.engine.Volume=audio.volume*.34
             r.engine.PlaybackSpeed=.58+math.min(.52,(r.spin or 0)*.009+b.speed.Magnitude*.002)
-            seat.root.CFrame=r.base*CF(0,2.52,-.96)
+            seat.root.CFrame=r.base*CF(birdSpec.seat*r.scale)
             seat.hum.Sit=true seat.hum.Jump=false
             seat.flat=r.base
+            -- Left dial shows airspeed, right dial height above the ground.
+            for q,n in pairs(r.needles) do
+                local fraction=clamp(q<0 and b.speed.Magnitude/95 or b.alt/425,0,1)
+                n.part.CFrame=r.base*CF(n.pivot)*A(0,0,1.95-3.9*fraction)*CF(0,.06*r.scale,0)
+            end
             r.glass.LocalTransparencyModifier=b.third and 0 or .78
-            local eye=r.base*V(0,3.24,-1.92)
-            if b.third then eye=clearEye({ray=b.ray},p+UP*3,-dir.LookVector*18+UP*4) end
+            -- Ease forward past the instrument coaming for steep aim.
+            local look=b.pitch-tilt
+            local lean=clamp(math.max(-look-.17,look-.33)*3.3,0,1)
+            local eye=r.base*((birdSpec.eye-V(0,0,2.83*lean*lean*(3-2*lean)))*r.scale)
+            if b.third then eye=clearEye({ray=b.ray},p+UP*(3*r.scale),(-dir.LookVector*18+UP*4)*r.scale) end
             cam.CFrame=CF(eye)*dir
             if (b.trigger or b.pressed) and not paused and b.armed and b.alt>1 and r.ammo>0 and scene.now>=(r.next or 0) then
                 local a=r.rounds[r.ammo].Position
@@ -6498,7 +6783,7 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         local pad=b.service
         local _,r=total("bird")
         if not pad then return end
-        if pad.broken or not r or onDeck(r.base)~=pad or r.ammo>=14 or (r.flying and not r.grounded) then
+        if pad.broken or not r or onDeck(r.base)~=pad or r.ammo>=birdSpec.capacity or (r.flying and not r.grounded) then
             if pad.stock and not pad.broken then pad.stock.Text="E   •   70 mm" end
             b.service=nil return
         end
@@ -6506,7 +6791,7 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
             r.ammo=r.ammo+1 b.refill=b.refill+15 scene.dirty=true
             audio:one("latch",.8,1)
         end
-        pad.stock.Text=string.format("%02d / 14   •   %02d s",r.ammo,math.ceil(b.refill-scene.now))
+        pad.stock.Text=string.format("%02d / %d   •   %02d s",r.ammo,birdSpec.capacity,math.ceil(b.refill-scene.now))
     end
     local function support(r,dt)
         local at=r.base.Position
@@ -6582,7 +6867,7 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         elseif action=="deck" then
             local _,bird=total("bird")
             if not bird or onDeck(bird.base)~=r or bird.flying then info("Посади вертолёт на площадку","Land on the pad")
-            elseif bird.ammo>=14 then info("Боекомплект полный","Already full")
+            elseif bird.ammo>=birdSpec.capacity then info("Боекомплект полный","Already full")
             elseif b.service~=r then b.service=r b.refill=scene.now+15 info("Пополнение • 15 с за ракету","Reload • 15 s per rocket") end
         elseif action=="bird" or action=="scout" or action=="battery" then enter(r)
         else return false end
@@ -6608,7 +6893,7 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
                     local k=r.slot
                     if k=="deck" then check(p,key,r,r.supply.Position,k,6)
                     elseif k=="gun" or k=="bike" or k=="bird" or k=="scope" or k=="scout" or k=="crate" or k=="battery" then
-                        check(p,key,r,r.base.Position+UP*2,k,8.5)
+                        check(p,key,r,r.base.Position+UP*2,k,k=="bird" and 10 or 8.5)
                     end
                 end
             end
@@ -6787,7 +7072,7 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
     end
 
     function b:state()
-        local k={life=self.life,w=self.w,dead=self.dead~=nil,seq=self.seq,v=73,skip=self.skip or nil}
+        local k={life=self.life,w=self.w,dead=self.dead~=nil,seq=self.seq,v=73,build=74,skip=self.skip or nil}
         if self.control and self.control.slot=="bird" then k.pilot=self.control.id end
         if self.dir and self.w>0 then k.aim=vector(self.dir) end
         if self.reload then k.reload=round(clamp((scene.now-self.reload)/self.duration,0,1)) end
@@ -6877,7 +7162,7 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
                         r=create(kind,frame,i,item.alt,p.player,k.v~=73) p.items[i]=r
                     end
                     if r.hatch then r.lid=item.lid end
-                    if r.rounds then r.ammo=item.ammo or r.ammo end
+                    if r.rounds then r.ammo=clamp(item.ammo or r.ammo,0,#r.rounds) end
                     if kind=="battery" and item.d then r.dir=pos(item.d).Unit end
                     if kind=="bird" then
                         r.flying=item.air
@@ -6962,7 +7247,7 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         if p.gun and not p.gun.broken and k.w==3 then gunPose(p.gun,dir,p.kick) end
         local mounted
         local aircraft=k.pilot and p.items and p.items[k.pilot]
-        if aircraft and not aircraft.broken then mounted=aircraft.base*CF(0,2.52,-.96)
+        if aircraft and not aircraft.broken then mounted=aircraft.base*CF(birdSpec.seat*aircraft.scale)
         elseif p.bike and not p.bike.broken then
             local r=p.bike
             local alpha=1-math.exp(-dt*17)
@@ -7191,7 +7476,7 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
                 self:clearItems()
             end}
         }
-        local heading=make("TextLabel",panel,{Text=tr("7.3    /    СНАРЯЖЕНИЕ И ОБЪЕКТЫ","7.3    /    EQUIPMENT AND PROPS"),Font=Enum.Font.GothamBold,
+        local heading=make("TextLabel",panel,{Text=tr("7.4    /    СНАРЯЖЕНИЕ И ОБЪЕКТЫ","7.4    /    EQUIPMENT AND PROPS"),Font=Enum.Font.GothamBold,
             TextColor3=mint,BackgroundTransparency=1,TextSize=12,Size=UDim2.new(1,0,0,24)})
         self.counters={}
         for i,v in ipairs(buttons) do

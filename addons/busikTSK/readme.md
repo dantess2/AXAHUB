@@ -1,10 +1,10 @@
 ## RU
 
-**busikTSK 7.3** · Бусик ТЦК, Потужнолёт, Герань, FPV и Little Bird
+**busikTSK 7.4** · Бусик ТЦК, Потужнолёт, Герань, FPV и Little Bird
 
-Включи аддон и выбери модель в меню «Транспорт». Нажми на превью, чтобы сменить ракурс. **H** открывает меню AXAHUB. Версия 7.3 видна в заголовке «Снаряжение и объекты».
+Включи аддон и выбери модель в меню «Транспорт». Нажми на превью, чтобы сменить ракурс. **H** открывает меню AXAHUB. Версия 7.4 видна в заголовке «Снаряжение и объекты».
 
-### Быстрый старт 7.3
+### Быстрый старт 7.4
 
 В меню «Снаряжение и объекты» выбери постройку. Мышь перемещает макет, **Q / R** поворачивают его на 15°, **Shift + Q / R** на 1°, **T** сбрасывает угол. Угол запоминается отдельно для каждого типа. **ЛКМ** подтверждает зелёный макет, **X** завершает серию. **E** использует ближайший объект. Место и угол можно выбрать также для ящика и обеих зениток.
 
@@ -14,9 +14,13 @@
 | Радар | Нажми **E** у станции. Зелёный луч проходит круг за 4 секунды. В зенитке красный **!** показывает обнаруженный объект при прямой видимости с радара и зенитки. Повторное **E** у станции отключает радар. |
 | Катюша | Подойди и нажми **E**. **WASD** перемещают карту, **Z** меняет масштаб, **ЛКМ** выбирает точку, **R** выпускает одну из 16 ракет. На панели видны остаток, азимут, расстояние и время полёта. **X** возвращает управление персонажем. |
 | Little Bird | Поставь площадку, затем наведи модель на центр круга и подтверди. **E** в кабину. **WASD** перемещают, мышь задаёт курс и прицел, **Пробел / левый Ctrl** меняют высоту. **С** переключает вид. В воздухе **1** или **R** включает ракеты. Нажми **ЛКМ** один раз или удерживай для серии. Приземлись перед выходом по **E**. |
-| Вертолётный ящик | Посади Little Bird на свою площадку. Выйди, подойди к ящику в углу и нажми **E**. Одна ракета добавляется каждые 15 секунд до 14. При взлёте пополнение прекращается, уже загруженные ракеты остаются. |
+| Вертолётный ящик | Посади Little Bird на свою площадку. Выйди, подойди к ящику в углу и нажми **E**. Ящик добавляет по одной ракете каждые 15 секунд, пока не загрузит все семь. При взлёте пополнение прекращается, уже загруженные ракеты остаются. |
+
+Соседние игроки слышат винты запущенного разведчика. При разгоне меняется тон моторов, в камере появляется шум ветра. Зум, тепловизор и метка сопровождаются звуковыми сигналами. Громкость регулируется в меню аддона.
 
 Разведчик не попадает под огонь автозенитки. Оба запущенных разведчика сопровождают одну выбранную цель даже после выхода из камеры. Метка исчезает, если ни один уцелевший дрон не видит цель. Разведка и тепловизор работают по участникам общей комнаты. Метка видна только оператору.
+
+В версии 7.4 Little Bird стал на 40% крупнее. В правой подвеске **7 ракет**, слева установлена оптика. В кабине левый прибор показывает скорость, правый показывает высоту над землёй. Остаток ракет виден на панели и в прицеле. Полная загрузка с нуля занимает 1 минуту 45 секунд.
 
 Корпус Little Bird выдерживает 12 попаданий зенитки или 39 попаданий АК. Следующее попадание уничтожает машину. Попадание из АК через лобовое стекло в пилота сразу выводит его из игры аддона. После уничтожения новый вертолёт доступен через 120 секунд. Для отключения задержки все участники комнаты должны включить «Без КД». В одиночной игре достаточно своего переключателя.
 
@@ -24,18 +28,18 @@
 
 ### Общий гараж
 
-В 7.3 взрывы РПГ и дронов повреждают стены и сетки даже при попадании в землю рядом с ними. Урон рассчитывается по расстоянию до каждой секции. Владелец передаёт всем результат. До шести последних взрывов повторно отправляются в течение 4,5 секунды. Повторное подтверждение одного взрыва не добавляет урона. При длительном обрыве связи попадание всё ещё может потеряться.
+В 7.4 взрывы РПГ и дронов повреждают стены и сетки даже при попадании в землю рядом с ними. Урон рассчитывается по расстоянию до каждой секции. Владелец передаёт всем результат. До шести последних взрывов повторно отправляются в течение 4,5 секунды. Повторное подтверждение одного взрыва не добавляет урона. При длительном обрыве связи попадание всё ещё может потеряться.
 
-При движении через WS или HTTP клиент повторно использует подтверждённые списки неподвижных объектов. Если у вас встроенный busikTSK, запускайте сборку хаба с версией 7.3 в заголовке снаряжения. Старая встроенная копия автоматически с GitHub не обновляется.
+При движении через WS или HTTP клиент повторно использует подтверждённые списки неподвижных объектов. Если у вас встроенный busikTSK, запускайте сборку хаба с версией 7.4 в заголовке снаряжения. Старая встроенная копия автоматически с GitHub не обновляется.
 
-1. У обоих игроков должны быть AXAHUB с поддержкой Garage 7.3 и аддон 7.3. Зайдите в один экземпляр игры Roblox.
+1. У обоих игроков должны быть AXAHUB с поддержкой Garage 7.4 и аддон 7.4. Зайдите в один экземпляр игры Roblox.
 2. Запустите busikTSK. В разделе транспорта нажмите **Синхронизация · ВЫКЛ**. У каждого должна появиться надпись **Синхронизация · ВКЛ**. Дождитесь **Общий гараж · 2 в сети** или большего числа.
 3. Проверьте постройку дома, открытие двери по **E** и повреждение стены из РПГ. Повреждения видны и тем, кто подключился позже. Постройки и техника загружаются постепенно, чтобы снизить нагрузку при входе.
 4. Нажмите кнопку ещё раз для выхода. Свои объекты останутся локально, чужие исчезнут. При повторном включении вернётся текущая сцена. После перезапуска аддона синхронизация выключена.
 
 Если написано **нужен хаб с Garage 7.1**, старая сборка хаба не передаёт аддону комнату или сетевой канал. Обновите сам хаб. Для своей игры доступен также серверный модуль.
 
-Игроки с версией 7.3 на одном сервере Roblox видят технику друг друга, установку и стартовую площадку, полёты, фары, форму, парашюты, попадания и обломки. В общей сцене также видны оружие, прицеливание, стрельба, перезарядка, питбайк, зенитка и повреждённые постройки. Версия 7.1 подключается к той же комнате, но у неё нет повторной отправки подтверждений взрыва. Версии до 7.1 используют отдельную комнату. Для совместной игры обновите аддон у всех.
+Игроки с версией 7.4 на одном сервере Roblox видят технику друг друга, установку и стартовую площадку, полёты, фары, форму, парашюты, попадания и обломки. В общей сцене также видны оружие, прицеливание, стрельба, перезарядка, питбайк, зенитка и повреждённые постройки. Версия 7.1 подключается к той же комнате, но у неё нет повторной отправки подтверждений взрыва. Версии до 7.1 используют отдельную комнату. Для совместной игры обновите аддон у всех.
 
 **Попадания по игрокам.** Близкий взрыв поражает участников, включая оператора. Радиус FPV равен 6 студов (около 1,7 м), Герани — 16 студов (около 4,5 м). При поражении собственным дроном аддон запрашивает сброс своего персонажа. Если игра не применяет локальный сброс, в аддоне остаётся падение на пять секунд. Для подтверждённого сброса и урона другим участникам в своей игре установи обновлённый [серверный модуль](../../server/busikTSK/GarageRelay.server.lua) и разреши HTTP. Игроки без аддона и здания самой карты не разрушаются аддоном.
 
@@ -75,7 +79,7 @@
 
 На игрока доступно по **25** вертикальных сеток и навесов, 25 мешков, 10 домов обоих типов суммарно, 10 стен, по 10 питбайков и зениток каждого типа. Максимум 2 разведчика, 2 радара и 2 «Катюши», одна площадка, один вертолёт и один ящик припасов. Общий предел составляет 120 объектов на участника.
 
-Питбайк и обе зенитки разрушаются при близком взрыве. Радиус повреждения дома в студах составляет 1,15 для FPV, 3,45 для РПГ и 5,4 для Герани. Оторванные от основания секции обрушиваются. Для одинакового вида сцены установи 7.3 у всех игроков. На слабых устройствах большое число домов может снизить частоту кадров.
+Питбайк и обе зенитки разрушаются при близком взрыве. Радиус повреждения дома в студах составляет 1,15 для FPV, 3,45 для РПГ и 5,4 для Герани. Оторванные от основания секции обрушиваются. Для одинакового вида сцены установи 7.4 у всех игроков. На слабых устройствах большое число домов может снизить частоту кадров.
 
 ### Герань и FPV
 
@@ -95,24 +99,24 @@
 
 ## EN
 
-**busikTSK 7.3** · Van, barrel biplane, Geran, FPV and Little Bird
+**busikTSK 7.4** · Van, barrel biplane, Geran, FPV and Little Bird
 
-Choose a vehicle and tap the preview to change the angle. **H** opens AXAHUB. The equipment header shows 7.3. Toggle Marked / Plain to hide insignia on your screen. The setting is saved.
+Choose a vehicle and tap the preview to change the angle. **H** opens AXAHUB. The equipment header shows 7.4. Toggle Marked / Plain to hide insignia on your screen. The setting is saved.
 
 ### New controls
 
 - **Construction** — Preview and click to place. Q/R rotate by 15°, Shift + Q/R by 1°, T resets. X ends multiple placements. Stack metre-wide sandbags, knock bricks out of walls, or build a barrier, floodlight, tower, bridge or ramp. E operates doors and roof hatches.
-- **Scouts** — E launches, B or N reconnects from the ground, X leaves the aircraft hovering. Fly with WASD, mouse, Space and left Ctrl. T toggles grayscale thermal imaging, Z cycles 1–8×. M or LMB marks one participant. Both launched scouts track that target. The marker clears once neither has sight of it. Automatic AA ignores scouts.
+- **Scouts** — E launches, B or N reconnects from the ground, X leaves the aircraft hovering. Fly with WASD, mouse, Space and left Ctrl. T toggles grayscale thermal imaging, Z cycles 1–8×. M or LMB marks one participant. Both launched scouts track that target. The marker clears once neither has sight of it. Automatic AA ignores scouts. Nearby players hear the rotors change pitch in flight. The camera adds wind noise and cues for zoom, thermal mode and marking. Use Addon volume to adjust these sounds.
 - **Radar** — E connects or disconnects. The beam sweeps every four seconds. A red exclamation point at a manned turret requires a visible contact at both the radar and the gun.
 - **Katyusha** — E opens the overhead map, WASD pans, Z zooms, LMB designates a point and each R launches one rocket. The panel shows remaining rounds, bearing, range and estimated flight time. X exits.
-- **Little Bird** — Place a helipad, then place the helicopter on its centre. E boards. Fly with WASD, mouse, Space and left Ctrl. C changes view. Press 1 or R to arm and click or hold LMB once airborne. Land and exit with E. Use E by the pad's crate to load one rocket every 15 seconds up to 14. Taking off stops service. The hull takes 13 AA or 40 rifle hits. A rifle shot through the windshield into the pilot eliminates them. Replacement takes 120 seconds unless every participant enables No CD.
+- **Little Bird** — Place a helipad, then place the helicopter on its centre. E boards. Fly with WASD, mouse, Space and left Ctrl. C changes view. Press 1 or R to arm and click or hold LMB once airborne. Land and exit with E. Use E by the pad's crate to load one rocket every 15 seconds up to **7**. The aircraft is 40% larger. The cockpit shows airspeed on the left, height above ground on the right and loaded rockets in the centre. Taking off stops service. The hull takes 13 AA or 40 rifle hits. A rifle shot through the windshield into the pilot eliminates them. Replacement takes 120 seconds unless every participant enables No CD.
 ### Shared garage
 
-Use an AXAHUB build with Garage 7.3 and the 7.3 addon on both devices. Join the same Roblox server. Each player must click **Sync · OFF** under Vehicle. Wait for **Shared garage · 2 online** or more. Check the same house and door on both screens. Damage is restored on late join. Models appear over multiple frames to reduce stalls. Turn sync off to remove remote objects and keep your own locally. It starts off each time the addon loads. Version 7.1 shares the room but lacks impact retries. Earlier builds use separate rooms. If the host reports that a Garage 7.1 hub is required, update the hub too.
+Use an AXAHUB build with Garage 7.4 and the 7.4 addon on both devices. Join the same Roblox server. Each player must click **Sync · OFF** under Vehicle. Wait for **Shared garage · 2 online** or more. Check the same house and door on both screens. Damage is restored on late join. Models appear over multiple frames to reduce stalls. Turn sync off to remove remote objects and keep your own locally. It starts off each time the addon loads. Version 7.1 shares the room but lacks impact retries. Earlier builds use separate rooms. If the host reports that a Garage 7.1 hub is required, update the hub too.
 
-RPG and drone splash reaches nearby walls and nets. The owner shares the resulting damage. Up to six recent structural impacts are retried for 4.5 seconds and deduplicated. During motion, direct WS and HTTP connections reuse acknowledged object lists. Bundled copies require an updated host with 7.3 in the equipment header.
+RPG and drone splash reaches nearby walls and nets. The owner shares the resulting damage. Up to six recent structural impacts are retried for 4.5 seconds and deduplicated. During motion, direct WS and HTTP connections reuse acknowledged object lists. Bundled copies require an updated host with 7.4 in the equipment header.
 
-Players running 7.3 on the same Roblox server share vehicles, lights, launch pads, flights, uniforms, parachutes, impacts and wrecks. Equipment, shots, reloads, bike poses, the turret and damaged structures are also shared. Update all participants for these features. A nearby blast affects the operator and other participants within 6 studs for FPV or 16 for Geran. A hit by your own drone requests a character reset. If local reset is unavailable, the addon shows a five-second elimination. Server-confirmed resets and damage require the updated server script installed in your own experience with HTTP enabled. Players outside the addon and native map structures are excluded.
+Players running 7.4 on the same Roblox server share vehicles, lights, launch pads, flights, uniforms, parachutes, impacts and wrecks. Equipment, shots, reloads, bike poses, the turret and damaged structures are also shared. Update all participants for these features. A nearby blast affects the operator and other participants within 6 studs for FPV or 16 for Geran. A hit by your own drone requests a character reset. If local reset is unavailable, the addon shows a five-second elimination. Server-confirmed resets and damage require the updated server script installed in your own experience with HTTP enabled. Players outside the addon and native map structures are excluded.
 
 **Shared garage · N online** includes you. WS uses WebSocket and HTTP uses snapshots. Joining loads the current scene. **Local** means sharing is unavailable or reconnecting. The host must expose WebSocket, HTTP or the optional [server relay](../../server/busikTSK/GarageRelay.server.lua). An empty JobId disables networking. [Test Cloudflare in your browser](https://axahub-garage-v4.moseevskihnikita0.workers.dev/check) separately from the in-game connection.
 

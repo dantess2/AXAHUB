@@ -18,7 +18,7 @@ for(const line of rows){
     assert.equal(items[0].c,"abfe".repeat(148));
     assert.equal(items[10].c,"1000".repeat(6)+"0c");
     assert.equal(items[45].alt,true);
-    assert.equal(items[118].ammo,8);
+    assert.equal(items[118].ammo,7);
   }
   assert.ok(clean(m.state),`Worker rejected seq ${m.seq}: ${line.slice(0,400)}`);
   max=Math.max(max,Buffer.byteLength(line));
