@@ -457,3 +457,34 @@ test("7.4 reports seven visible cells and refuses an eighth without changing oth
   assert.equal(send(16,"battery").kit.items[0].ammo,16);
   assert.equal(send(17,"battery"),null);
 });
+
+test("7.5 validates dense masks, plane wear, object counts and old receivers",()=>{
+  const make=(k,i,n)=>({k,i,f:frame,c:"8".repeat(n)});
+  const items=[make("house",1,1183),make("flats",2,1057),make("block",3,2),
+    make("slab",4,2),make("net",5,71),{k:"scout",i:6,f:frame}];
+  const state=fieldKit(items,{build:75});
+  state.p={i:34,f:frame,t:[0,0,0],wear:273};
+  assert.deepEqual(clean(state).kit.items,items);
+  assert.equal(clean(state).p.wear,273);
+  assert.equal(clean({...state,p:{...state.p,wear:4096}}),null);
+  assert.equal(clean({...van(),v:{...van().v,wear:2}}),null);
+  for(const item of items.slice(0,5)){
+    assert.equal(clean(fieldKit([{...item,c:item.c+"0"}],{build:75})),null);
+  }
+  assert.equal(clean(fieldKit([make("flats",1,1)],{build:74})),null);
+  assert.equal(clean(fieldKit(Array.from({length:3},(_,i)=>make("flats",i+1,1)),{build:75})),null);
+  assert.ok(clean(fieldKit(Array.from({length:120},(_,i)=>make("block",i+1,2)),{build:75})));
+  for(const k of ["bridge","wall","ramp"])assert.equal(clean(fieldKit([{k,i:1,f:frame}],{build:75})),null);
+  const g=new Garage({getWebSockets:()=>[]});
+  const old=fieldKit([],{build:74}),oldSocket=ws(),newSocket=ws();
+  g.update(synced("2",old),oldSocket,1000);
+  g.update(synced("3",fieldKit([],{build:75})),newSocket,1000);
+  g.update(synced("1",state),null,1100);
+  for(const snap of [oldSocket.sent,g.poll(synced("2",old),1200)]){
+    const kit=snap.peers.find(p=>p.uid==="1").state.kit;
+    assert.deepEqual(kit.items.map(v=>v.k),["house","net","scout"]);
+    assert.equal(kit.items[0].c,undefined);
+    assert.equal(kit.items[1].c,undefined);
+  }
+  assert.deepEqual(newSocket.sent.peers[0].state.kit.items,items);
+});

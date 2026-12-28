@@ -1,4 +1,4 @@
--- busikTSK / Garage 7.4  •  AXAHUB API 9
+-- busikTSK / Garage 7.5  •  AXAHUB API 9
 -- Выбери транспорт, нажми «Сесть». E — выход / посадка рядом с транспортом.
 -- Самолёт: W/S — тяга и тормоз, A/D — курс, Space/Ctrl — вверх и вниз.
 -- E в воздухе — прыжок с парашютом.
@@ -7,7 +7,7 @@
 -- FPV: W/S — тяга, A/D — боковое движение, Space/Ctrl — высота, Q — тормоз.
 -- 1 / 2 — АК / РПГ. ЛКМ — огонь, ПКМ / Z — 2×, C — вид, R — смена магазина, X — убрать.
 -- Бусик: Ctrl в повороте — занос. Питбайк: Ctrl + W — свеча. E — выйти.
--- Синхронизация по кнопке для участников 7.4 на одном сервере. Для полёта нужны разрешённые игрой перемещения персонажа.
+-- Синхронизация по кнопке для участников 7.5 на одном сервере. Для полёта нужны разрешённые игрой перемещения персонажа.
 -- GLB 3837551058b5898614f194c9416fe342002f2112. При отсутствии сети и кэша
 -- используется встроенная геометрия фургона. Биплан работает автономно.
 local V, CF, A = Vector3.new, CFrame.new, CFrame.Angles
@@ -1876,12 +1876,13 @@ local function quad(container)
     local body=make("Model",container,{Name="Quad"})
     local prop=make("Model",container,{Name="Rotors"})
     local rig={body=body,prop=prop,rack=rack,root=container,scale=1,lamps={},rotors={},
-        mount=CF(0,.385,0)}
+        mount=CF(0,.59,0)}
     local carbon,steel,teal=rgb(31,35,41),rgb(118,129,138),rgb(39,124,141)
     local blue,yellow=rgb(17,107,223),rgb(255,208,37)
     local cyl=Enum.PartType.Cylinder
-    piece(body,"Payload",rgb(78,87,61),CF(0,-.209,0)*A(0,pi/2,0),V(.86,.206,.206),metal,cyl)
-    for _,q in ipairs(sides) do piece(body,"Clamp",steel,CF(0,-.21,.24*q)*A(0,pi/2,0),V(.058,.222,.222),metal,cyl) end
+    piece(body,"Payload",rgb(78,87,61),CF(0,-.303,-.05)*A(0,pi/2,0),V(1.38,.36,.36),metal,cyl)
+    for _,q in ipairs(sides) do piece(body,"Clamp",steel,CF(0,-.303,-.05+.43*q)*A(0,pi/2,0),V(.083,.384,.384),metal,cyl) end
+    piece(body,"Cap",rgb(81,93,61),CF(0,-.303,-.738),V(.35,.35,.36),metal,Enum.PartType.Ball)
     piece(rack,"Mat",carbon,CF(0,.04,0),V(3.2,.08,3.2))
     for _,q in ipairs(sides) do
         piece(rack,"Edge",q<0 and blue or yellow,CF(q*1.48,.088,0),V(.11,.024,3))
@@ -2835,6 +2836,15 @@ local function wreckPlane(f)
     local rig=f.wreck
     local s,base=rig.scale,rig.base
     rig.pilot.Parent=nil
+    if rig.smoke then rig.smoke:Destroy() rig.smoke=nil end
+    local floor=workspace:Raycast(base.Position+UP*.4,-UP*3000,f.ray)
+    if floor and base.Position.Y-floor.Position.Y>.38 then
+        local drop=base.Position.Y-floor.Position.Y
+        if f.scene and f.fx and not f.instant then
+            f.scene.falling=f.scene.falling or {}
+            f.scene.falling[rig]={distance=drop,speed=0}
+        else base=base+UP*(-drop) end
+    end
     vortices(rig,false)
     illuminate(rig,false,false,false)
     local q=(f.impact-base.Position):Dot(base.RightVector)>=0 and 1 or -1
@@ -2843,7 +2853,7 @@ local function wreckPlane(f)
     rig.body:PivotTo(body)
     rig.prop:PivotTo(body*rig.at*A(.39,0,.68))
     for _,p in ipairs(rig.body:GetDescendants()) do
-        if p:IsA("BasePart") then
+        if p:IsA("BasePart") and p.Transparency<1 then
             local at=body:ToObjectSpace(p.CFrame)
             local pos=at.Position
             if p.Name=="Plank" then
@@ -3071,7 +3081,7 @@ local planeBoxes={
     {V(0,2.95,-1.02),V(4.58,.095,.64)},
     {V(0,1.65,-2.36),V(1.35,1.35,.14)}
 }
-local quadZones={{CF(0,0,0),V(1.89,.58,1.88)},{CF(0,.58,.67),V(.26,.64,.24)}}
+local quadZones={{CF(0,0,0),V(1.89,.58,1.88)},{CF(0,-.303,-.05),V(.36,.36,1.72)},{CF(0,.58,.67),V(.26,.64,.24)}}
 local worldAxes={V(1,0,0),UP,V(0,0,1)}
 local function nearVan(van,p,extra)
     if not van or van.root.Parent~=workspace then return false end
@@ -3108,7 +3118,7 @@ local function sweepVan(van,from,to,size,limit)
         local normal
         for _,test in ipairs(tests) do
             local n,r,speed=test[1],test[2],test[3]
-            local h=r+projected(extent,n)
+            local h=r+projected(extent,n)+.0001 -- include exact shared seams
             local p=n:Dot(offset)
             if abs(speed)<.000001 then
                 if abs(p)>h then return end
@@ -3367,6 +3377,7 @@ local function sceneState(audio,ray,slots)
             f.center=rig.base.Position+UP*((rig.kind==1 and 2.85 or 1.65)*rig.scale)
         end
         if silent then
+            f.instant=true
             markWreck(f)
             finishDebris(f)
             return
@@ -3396,6 +3407,20 @@ local function sceneState(audio,ray,slots)
     end
     function self:step(dt)
         self.now=self.now+dt
+        for r,v in pairs(self.falling or {}) do
+            if not r.root.Parent then self.falling[r]=nil
+            else
+                v.speed=math.min(99,v.speed+58*dt)
+                local step=math.min(v.speed*dt,v.distance)
+                v.distance=v.distance-step
+                local delta=UP*(-step)
+                r.body:PivotTo(r.body.WorldPivot+delta)
+                r.prop:PivotTo(r.prop.WorldPivot+delta)
+                local fire=self.fires[r]
+                if fire then fire.part.CFrame=fire.part.CFrame+delta end
+                if v.distance<=0 then self.falling[r]=nil end
+            end
+        end
         for r,v in pairs(self.fires) do
             local left=v.untilTime-self.now
             if left<=0 or not r.root.Parent then
@@ -3473,6 +3498,7 @@ local function sceneState(audio,ray,slots)
     end
     function self:reset()
         self:closeChute()
+        self.falling=nil
         self.glide,self.last=nil,nil
         for _,f in ipairs(self.fx) do f.fx:Destroy() end
         self.fx={}
@@ -3911,9 +3937,67 @@ local function glassState(r,mask,b)
         end
     end
 end
+-- Three independent four-bit counters survive parking and late joins.
+-- Severed wing tips are removed from both the render and the swept hull.
+local function airframe(r,wear,battle)
+    if not wear or r.wear==wear or r.hit then return end
+    r.wear=wear
+    local left,right,motor=wear%16,math.floor(wear/16)%16,math.floor(wear/256)
+    r.power=1-.043*motor
+    r.bankLoss=(right-left)*.035
+    local base=r.lastBody or r.body.WorldPivot
+    local scale=r.scale
+    local port,starboard=left>=6,right>=6
+    r.boxes={planeBoxes[1],planeBoxes[4]}
+    for i=2,3 do
+        local box=planeBoxes[i]
+        local lo=port and -1.32 or -box[2].X
+        local hi=starboard and 1.32 or box[2].X
+        table.insert(r.boxes,{box[1]+V((hi+lo)/2,0,0),V((hi-lo)/2,box[2].Y,box[2].Z)})
+    end
+    for _,p in ipairs(r.body:GetDescendants()) do
+        if p:IsA("BasePart") then
+            local at=base:ToObjectSpace(p.CFrame)
+            local pos=at.Position/scale
+            local q=pos.X<0 and -1 or 1
+            local damage=q<0 and left or right
+            if p.Name=="Plank" then
+                r.boards=r.boards or {}
+                local board=r.boards[p] or {at=at,width=p.Size.X}
+                r.boards[p]=board
+                local half=board.width*.5
+                local lo=port and -1.32*scale or -half
+                local hi=starboard and 1.32*scale or half
+                if battle then
+                    for _,side in ipairs(sides) do
+                        if (side<0 and port and not r.port) or (side>0 and starboard and not r.starboard) then
+                            local splinter=piece(r.root,"Wing debris",p.Color,base*board.at*CF(side*(half+1.32*scale)/2,0,0),
+                                V(half-1.32*scale,p.Size.Y,p.Size.Z),material.Wood)
+                            battle:fall(splinter,base.RightVector*side*8+UP*6,side+4)
+                        end
+                    end
+                end
+                p.Size=V(hi-lo,p.Size.Y,p.Size.Z)
+                p.CFrame=base*board.at*CF((lo+hi)/2,0,0)
+                if math.max(left,right)>2 then p.Color=rgb(132,92,55) end
+            elseif abs(pos.X)>1.30 and damage>=6 then
+                p.Transparency=1
+                local trail=p:FindFirstChildOfClass("Trail")
+                if trail then trail.Enabled=false end
+            elseif motor>=4 and pos.Z< -1.84 then
+                p.Color=rgb(68,53,43)
+            end
+        end
+    end
+    r.port,r.starboard=port,starboard
+    if motor>=4 and not r.smoke then
+        local part=r.body:FindFirstChild("Motor")
+        if part then r.smoke=make("Smoke",part,{Size=1.6,Opacity=.28,RiseVelocity=3,Color=rgb(55,51,48)}) end
+    end
+end
 local function vehiclePacket(r,m)
     if not r then return end
-    return {i=r.id,glass=r.glass,f=encodeFrame(r.base),h=r.hit,h2=r.hit2,g=m and m.rig~=nil or false,
+    return {i=r.id,glass=r.glass,wear=r.wear,f=encodeFrame(r.base),h=r.hit,h2=r.hit2,g=m and m.rig~=nil or false,
         t={m and m.pitch or 0,m and m.roll or 0,m and m.steer or 0}}
 end
 local function networkScene(api,user,scene,audio,tr,label,getState,onHit)
@@ -3992,7 +4076,7 @@ local function networkScene(api,user,scene,audio,tr,label,getState,onHit)
         end
         local riding=s.a==kind
         local moving=riding or x.g
-        if not (moving or r.moving or fresh or x.h) and r.glass==x.glass and r.base==target then return end
+        if not (moving or r.moving or fresh or x.h) and r.glass==x.glass and r.wear==x.wear and r.base==target then return end
         r.moving,r.pose=moving,x.t
         sample(r,target,moving)
         if kind==2 then
@@ -4005,6 +4089,7 @@ local function networkScene(api,user,scene,audio,tr,label,getState,onHit)
             if kind==1 then wheelPose(r,target,r.spin or 0,x.t[3],x.t[1],x.t[2])
             else planePose(r,target,x.t[1],x.t[2]) end
         end
+        if kind==2 then airframe(r,x.wear,not fresh and scene.battle or nil) end
         glassState(r,x.glass,not fresh and scene.battle or nil)
         if x.h then scene:blast(x.h,r,fresh) end
         if x.h2 then scene:blast(x.h2,r,fresh) end
@@ -4604,9 +4689,12 @@ local function bikePose(b,frame,turn,ridden)
 end
 
 -- Stable indices let late arrivals rebuild just the missing sections.
-local function structure(k,base,id,alt,legacy)
-    local house=k=="house"
-    local root=unit(house and "TCK_Blockhouse" or "TCK_Net",workspace)
+local function structure(k,base,id,alt,legacy,previous)
+    local tower=k=="flats"
+    local house=k=="house" or tower
+    local block=k=="block" or k=="slab"
+    local dense=not legacy and not previous and id~=0
+    local root=unit(house and "TCK_Blockhouse" or block and "TCK_"..k or "TCK_Net",workspace)
     local r={root=root,base=base,id=id,alt=alt,parts={},lost={},slot=k,boxes={},scale=1}
     local function tile(name,color,x,y,z,w,h,d,mat)
         local pos=V(x,y,z)
@@ -4614,21 +4702,78 @@ local function structure(k,base,id,alt,legacy)
         local i=#r.parts+1
         r.parts[i]=p
         r.boxes[i]={pos,p.Size*.5}
-        if house or k=="wall" then p.CanCollide=true p.CanQuery=true end
+        if house or block or k=="wall" then p.CanCollide=true p.CanQuery=true end
         if name=="Window" then p.Transparency=.52 end
         return p
     end
     local function panel(name,color,x,y,z,w,h,d,mat)
-        if legacy or id==0 or not house or name=="Door" then return tile(name,color,x,y,z,w,h,d,mat) end
+        if legacy or id==0 or not (house or block) or name=="Door" then return tile(name,color,x,y,z,w,h,d,mat) end
         local flat=h<=w and h<=d
         local nx,ny,nz=(flat or w>=d) and 2 or 1,flat and 1 or 2,(flat or w<d) and 2 or 1
+        -- Preserve the 7.3/7.4 index order on older replicas. Split the
+        -- longer in-plane axis once more for the two original houses.
+        if dense and (not tower or name=="Brick" or name=="Window") then
+            if w>=d then nx=nx*2 else nz=nz*2 end
+        end
         local last
         for a=1,nx do for b=1,ny do for c=1,nz do
             last=tile(name,color,x+w*((a-.5)/nx-.5),y+h*((b-.5)/ny-.5),z+d*((c-.5)/nz-.5),w/nx,h/ny,d/nz,mat)
         end end end
         return last
     end
-    if k=="wall" then
+    if block then
+        local flat=k=="slab"
+        panel(flat and "Slab" or "Brick",flat and rgb(126,112,96) or rgb(179,165,144),0,flat and .23 or 1.5,0,
+            2.995,flat and .46 or 2.995,flat and 2.995 or 1.18)
+    elseif tower then
+        -- Five through landings. The stair flights reverse at each landing.
+        local chalk,band,timber=rgb(194,186,165),rgb(104,123,128),rgb(111,78,59)
+        for floor=0,4 do
+            local y=floor*9
+            for row=1,3 do
+                local cy=y+.27+(row-.5)*3
+                for _,q in ipairs(sides) do
+                    for i=-3,3 do
+                        local win=row==2 and abs(i)==2
+                        if not (floor==0 and q>0 and i==0 and row<3) then
+                            panel(win and "Window" or "Brick",win and sky or row==3 and band or chalk,
+                                i*3,cy,q*8.46,2.995,2.995,1.08,win and material.Glass)
+                        end
+                    end
+                    for i=-2,2 do
+                        local win=row==2 and abs(i)==1
+                        panel(win and "Window" or "Brick",win and sky or row==3 and band or chalk,
+                            q*9.96,cy,i*3.16,1.08,2.995,3.15,win and material.Glass)
+                    end
+                end
+                for i=-2,2 do
+                    if row==3 or abs(i)>1 then
+                        panel("Partition",chalk,-1.5,cy,i*3.16,1.08,2.995,3.15)
+                    end
+                end
+            end
+            if floor<4 then
+                local q=floor%2==0 and 1 or -1
+                local x=q>0 and 6 or 3
+                for i=1,15 do
+                    panel("Step",steel,x,y+.27+.6*i-.3,q*(6.4-i*.8),2.99,.6,.82)
+                end
+            end
+        end
+        for level=0,5 do
+            for x=-3,3 do for z=0,5 do
+                local stairs=level>0 and level<5 and x==(level%2==1 and 2 or 1) and z>0 and z<5
+                if not stairs and not (level==5 and x==-2 and z==1) then
+                    panel(level==0 and "Floor" or level==5 and "Roof" or "Slab",level==5 and steel or rgb(142,133,117),
+                        x*3,level*9+.04,(z-2.5)*3,2.999,.46,2.999)
+                end
+            end end
+        end
+        r.hinge=base*CF(-1.5,3.27,8.46)
+        panel("Door",timber,0,3.27,8.46,2.98,5.98,.24,material.Wood)
+        r.door=#r.parts
+        r.handle=piece(root,"Latch",brass,base*CF(1.14,3.18,8.46),V(.18,.18,.55),metal)
+    elseif k=="wall" then -- old peers only
         root.Name="TCK_Masonry"
         for y=0,11 do
             for j=0,7+y%2 do
@@ -4749,7 +4894,7 @@ local function structure(k,base,id,alt,legacy)
             end
         end
         for i=1,5 do
-            panel("Guardrail",dark,8.32,9.96,(i-3)*3.85,.17,1.41,3.84,metal)
+            panel("Guardrail",dark,dense and 8.22 or 8.32,9.96,(i-3)*3.85,.17,1.41,3.84,metal)
         end
         panel("Duct",steel,-6,19.1,-3,3.8,1.9,3.7)
         for i=1,5 do panel("Louvre",black,-6,18.47+i*.26,-1.13,3.32,.093,.09) end
@@ -4757,6 +4902,36 @@ local function structure(k,base,id,alt,legacy)
         panel("Door",timber,0,3.27,12.91,2.98,5.98,.24,material.Wood)
         r.door=#r.parts
         r.handle=piece(root,"Latch",brass,base*CF(1.14,3.18,12.91),V(.18,.18,.55),metal)
+    elseif dense then
+        local span=5/.28
+        local half=span*.5
+        r.mesh=true r.strands={}
+        for _,q in ipairs(sides) do
+            if alt then
+                for _,j in ipairs(sides) do tile("Pole",olive,q*half,4.5,j*half,.2,9,.2,metal) end
+                tile("Edge",khaki,q*half,9,0,.16,.16,span,metal)
+                tile("Edge",khaki,0,9,q*half,span,.16,.16,metal)
+            else
+                tile("Pole",olive,q*half,half,0,.18,span,.18,metal)
+                tile("Edge",khaki,0,(1+q)*half,0,span,.13,.14,metal)
+            end
+        end
+        local length=span/6
+        for i=1,23 do
+            local u=(i/24-.5)*span
+            for j=1,6 do
+                local a=(j-3.5)*length
+                local tone=(i+j)%3==0 and khaki or olive
+                if alt then
+                    tile("Weave",tone,u,9,a,.065,.066,length,metal)
+                    tile("Weave",tone,a,9.04,u,length,.066,.065,metal)
+                else
+                    tile("Weave",tone,u,a+half,0,.065,length,.066,metal)
+                    tile("Weave",tone,a,u+half,.04,length,.066,.065,metal)
+                end
+                for n=#r.parts-1,#r.parts do r.strands[n]=j end
+            end
+        end
     elseif alt then
         local span=5/.28
         for _,q in ipairs(sides) do
@@ -4783,13 +4958,15 @@ local function structure(k,base,id,alt,legacy)
     end
     if house and not legacy then
         local x,y,z=alt and -6.28 or -10.3125,alt and 10.55 or 18.04,alt and -4.875 or -54/7
+        if tower then x,y,z=-6,45.04,-4.5 end
         r.hatchAt=base*CF(x,y,z)
         r.hatchSize=V(alt and 3.13 or 4.11,.23,alt and 3.24 or 3.84)
+        if tower then r.hatchSize=V(2.98,.23,2.98) end
         local sz=r.hatchSize
         tile("Hatch",dark,x,y,z,sz.X,sz.Y,sz.Z,metal)
         r.hatch=#r.parts
         local ladder=make("TrussPart",root,{Name="Roof ladder",Anchored=true,CanCollide=true,CanQuery=true,
-            Size=V(2,alt and 10 or 8,2),CFrame=base*CF(x,alt and 5.27 or 13.27,z-sz.Z*.5-.24),Color=steel,Material=metal})
+            Size=V(2,alt and 10 or 8,2),CFrame=base*CF(x,tower and 40.27 or alt and 5.27 or 13.27,z-sz.Z*.5-.24),Color=steel,Material=metal})
         r.ladder=ladder
         r.boxes[#r.parts+1]={base:PointToObjectSpace(ladder.Position),ladder.Size*.5}
         r.parts[#r.parts+1]=ladder
@@ -4803,7 +4980,7 @@ local function breakSections(r,pattern,scene,instant)
             part.CanCollide=false
             part.CanQuery=false
             r.boxes[i][3]=true
-            local cheap=instant or #scene.battle.fx>=40
+            local cheap=instant or #scene.battle.fx>=64
             if r.slot=="net" then
                 part.Transparency=1
                 if not instant and i%2==0 and #scene.battle.fx<170 then
@@ -4817,23 +4994,51 @@ local function breakSections(r,pattern,scene,instant)
                 part.Transparency=1
                 if not cheap and part.Name=="Window" then scene.battle:shatter(part) end
             elseif cheap then
-                local v=r.boxes[i][1]
-                scene.battle:settle(part,r.base*V(v.X,0,v.Z))
+                -- Bound the work on a simultaneous multi-storey collapse.
+                -- A hidden fragment must not become another pile's support.
+                r.rubbleCount=(r.rubbleCount or 0)+1
+                if r.rubbleCount>220 or r.slot=="block" or r.slot=="slab" then
+                    part.Transparency=1
+                else
+                    local v=r.boxes[i][1]
+                    scene.battle:settle(part,r.base*V(v.X,0,v.Z))
+                end
             else
                 local at=part.Position
-                local v=(at-r.base.Position)*.67+UP*(3+i%6)
+                local v=V(at.X-r.base.Position.X,0,at.Z-r.base.Position.Z)*.47+UP*(3+i%6)
                 scene.battle:fall(part,v,i)
             end
         end
     end
     if r.door and r.lost[r.door] then r.handle.Transparency=1 end
-    if r.slot=="net" and not pattern:sub(1,#r.parts):find("0",1,true) then r.torn=true end
+    if (r.slot=="net" or r.slot=="block" or r.slot=="slab") and not pattern:sub(1,#r.parts):find("0",1,true) then r.torn=true end
+    if r.strands then
+        -- Bind loose ends to intact segments only. A second hit can tear
+        -- those away too. Preserve the same silhouette on a late join.
+        r.fray=r.fray or {}
+        for i,j in pairs(r.strands) do
+            for _,side in ipairs(sides) do
+                local id=i*2+(side==1 and 1 or 0)
+                local cut=not r.lost[i] and j+side>=1 and j+side<=6 and r.lost[i+2*side]
+                if cut and not r.fray[id] then
+                    local box=r.boxes[i]
+                    local size=box[2]
+                    local axis=size.X>1 and V(1,0,0) or size.Y>1 and UP or V(0,0,1)
+                    local a=r.base*(box[1]+axis*(side*5/.28/12))
+                    local d=axis*(side*(.21+.047*(i%6)))+V(.086*math.sin(i),-.36-.07*(i%5),.09*math.cos(i))
+                    r.fray[id]=rod(r.root,"Loose wire",khaki,a,a+r.base:VectorToWorldSpace(d),.056,.059)
+                elseif not cut and r.fray[id] then
+                    r.fray[id]:Destroy() r.fray[id]=nil
+                end
+            end
+        end
+    end
     r.cut=pattern
 end
 -- Build a graph once using local cells. Only a path to the foundation
 -- supports a fragment. A swinging door, ladder or lid cannot prop up a roof.
 local function collapse(r,bits,scene)
-    if r.slot~="net" then
+    if r.slot~="net" or r.mesh then
         local links=r.links
         if not links then
             links={}
@@ -4853,7 +5058,11 @@ local function collapse(r,bits,scene)
                                     local other=r.boxes[j]
                                     local d=a-other[1]
                                     local m=e+other[2]
-                                    if abs(d.X)<=m.X+.16 and abs(d.Y)<=m.Y+.16 and abs(d.Z)<=m.Z+.16 then
+                                    local ox,oy,oz=m.X-abs(d.X),m.Y-abs(d.Y),m.Z-abs(d.Z)
+                                    local faces=(ox>.025 and 1 or 0)+(oy>.025 and 1 or 0)+(oz>.025 and 1 or 0)
+                                    if ox>=-.12 and oy>=-.12 and oz>=-.12 and
+                                        (faces>=2 or r.mesh or r.parts[i].Name=="Step" or r.parts[j].Name=="Step"
+                                         or (r.parts[i].Name=="Roof" and r.parts[j].Name=="Roof" and r.alt)) then
                                         table.insert(links[i],j)
                                         table.insert(links[j],i)
                                     end
@@ -4866,19 +5075,29 @@ local function collapse(r,bits,scene)
             end
             r.links=links
         end
+        -- Load travels up a wall, then across a floor. A ladder, a stair
+        -- flight, glazing or a strip of trim cannot suspend the next floor.
         local supported,queue,out={},{},{}
+        local partition={Partition=true,Step=true,Guardrail=true}
+        local bearing={Floor=true,Slab=true,Brick=true,Post=true,Gable=true,Roof=true,Porch=true}
         for i,box in ipairs(r.boxes) do
-            if bits:sub(i,i)=="0" and box[1].Y-box[2].Y<.3 then
-                supported[i]=true queue[#queue+1]=i
-            end
+            local anchor=box[1].Y-box[2].Y<.1
+            if r.mesh then anchor=r.parts[i].Name=="Pole" end
+            if anchor and bits:sub(i,i)=="0" then supported[i]=true queue[#queue+1]=i end
         end
         local head=1
         while head<=#queue do
             local i=queue[head] head=head+1
+            local source=r.parts[i].Name
             if i~=r.door and i~=r.hatch and r.parts[i]~=r.ladder then
                 for _,j in ipairs(links[i]) do
                     if not supported[j] and bits:sub(j,j)=="0" then
-                        supported[j]=true queue[#queue+1]=j
+                        local dest=r.parts[j].Name
+                        local rise=r.boxes[j][1].Y-r.boxes[i][1].Y
+                        local carries=r.mesh or (not bearing[dest] and not partition[dest]) or
+                            (bearing[source] and rise>=-.32 and (source~="Roof" or dest=="Roof")) or
+                            (partition[source] and partition[dest] and rise>=-.1)
+                        if carries then supported[j]=true queue[#queue+1]=j end
                     end
                 end
             end
@@ -4893,7 +5112,7 @@ local function fracture(r,p,scene,fpv,rpg,small)
     if r.torn then return end
     local h=r.base:PointToObjectSpace(p)
     local net=r.slot=="net"
-    local radius=net and 3.2 or small and .24 or r.slot=="wall" and (fpv and 1 or 1.65) or fpv and 1.15 or rpg and 3.45 or 5.4
+    local radius=net and (small and .43 or fpv and 1.65 or rpg and 2.45 or 3.35) or small and .24 or r.slot=="wall" and (fpv and 1 or 1.65) or fpv and 1.15 or rpg and 3.45 or 5.4
     local flags,changed={},false
     for i,box in ipairs(r.boxes) do
         local c,e=box[1],box[2]
@@ -4905,9 +5124,7 @@ local function fracture(r,p,scene,fpv,rpg,small)
         flags[i]=(hit or r.lost[i]) and "1" or "0"
     end
     if not changed then return end
-    if net then
-        collapse(r,string.rep("1",#r.parts),scene)
-    else collapse(r,table.concat(flags),scene) end
+    collapse(r,table.concat(flags),scene)
 end
 
 -- Animate shoulder and hip offsets on the rendered rig, restoring each joint
@@ -4963,10 +5180,10 @@ local field={
     gun={2.2,2.2,4,10}, auto={2.2,2.2,5.6,10}, crate={1.89,1.3,2.5,1},
     net={2.5/.28,.09,5/.28,25},canopy={2.5/.28,2.5/.28,9,25},
     house={16.5,13.5,20,10},cottage={10.5,9,13,10},
-    sack={.5/.28,.5/.28,1/.28,25},wall={6,.51,7.2,10},
+    sack={.5/.28,.5/.28,1/.28,25},block={1.5,.59,3,120},slab={1.5,1.5,.46,120},flats={10.5,9,46,2},
     battery={3,6,6,2},scout={1,1,1,2},scope={2,2,7,2},deck={16,16,.32,1},bird={5.5,8,8.6,1},
-    barricade={4,1.1,3.8,10},lamp={1,1,8,6},bridge={2.6,8,.52,6},
-    ramp={3,6,4,6},tower={3.5,3.5,12,4}
+    barricade={4,1.1,3.8,10},lamp={1,1,8,6},
+    tower={3.5,3.5,12,4}
 }
 local function fieldKey(k,alt)
     return alt and (k=="house" and "cottage" or k=="net" and "canopy") or k
@@ -5309,31 +5526,125 @@ local function fieldModel(k,base,preview)
         r.dish:PivotTo(CF(0,6,0))
         r.boxes={{V(0,3.5,0),V(.7,3.5,.7)},{V(0,6,0),V(2.4,1.2,.5)}}
     elseif k=="scout" then
-        r.core=box("Observer",steel,0,.41,0,.86,.48,1.18,metal)
-        box("Gimbal",black,0,.21,-.57,.42,.42,.42,metal,nil,Enum.PartType.Ball)
-        tube(root,"Optic",mint,CF(0,.23,-.76),.08,.22)
-        for _,q in ipairs(sides) do for _,j in ipairs(sides) do
-            rod(root,"Boom",dark,V(0,.4,0),V(q,.47,j),.13,.14)
-            box("Rotor",black,q,.56,j,.83,.045,.83,metal,A(0,0,pi/2),Enum.PartType.Ball).Transparency=.58
-            box("LED",j>0 and red or mint,q,.49,j,.17,.13,.17,neon)
-        end end
-        r.boxes={{V(0,.39,0),V(1.24,.46,1.24)}}
+        local carbon,teal=rgb(31,37,42),rgb(44,118,123)
+        r.core=box("Observer",steel,0,.42,0,.78,.31,1.1)
+        box("Carbon plate",carbon,0,.57,0,.86,.06,1.14)
+        box("Battery",rgb(70,87,91),0,.7,.08,.56,.23,.84)
+        box("Transmitter",teal,0,.44,.6,.54,.18,.13)
+        for i=-2,2 do box("Heat sink",dark,.085*i,.452,.692,.045,.15,.08) end
+        r.gimbal=unit("Gimbal",root)
+        piece(r.gimbal,"Housing",carbon,CF(),V(.47,.44,.45),metal,Enum.PartType.Ball)
+        for i,c in ipairs({steel,black,teal,sky}) do
+            local lens=tube(r.gimbal,"Optic",c,CF(0,0,-.135-i*.055),.067,.4-.057*i)
+            lens.Reflectance=i==4 and .55 or .09
+        end
+        r.gimbal:PivotTo(CF(0,.36,-.67))
+        r.props={}
+        for _,q in ipairs(sides) do
+            box("Belt",black,0,.706,.08+q*.261,.58,.25,.085,material.Fabric)
+            box("Skid",carbon,q*.39,.061,0,.065,.09,1.14)
+            box("Camera fork",steel,q*.258,.41,-.586,.062,.28,.32)
+            rod(root,"Antenna",carbon,V(q*.14,.4,.58),V(q*.35,.96,.91),.046,.046)
+            for _,j in ipairs(sides) do
+                local x,z=q*1.03,j*.97
+                rod(root,"Leg",steel,V(q*.39,.07,j*.33),V(q*.279,.34,j*.33),.054,.054)
+                rod(root,"Carbon arm",carbon,V(q*.25,.41,j*.16),V(x,.47,z),.16,.114)
+                rod(root,"Motor lead",j>0 and red or teal,V(q*.25,.48,j*.16),V(x,.54,z),.04,.031)
+                for i,c in ipairs({black,steel,teal,carbon}) do
+                    box("Bell",c,x,.377+.067*i,z,.066,.288,.288,metal,A(0,0,pi/2),Enum.PartType.Cylinder)
+                end
+                box("LED",j>0 and red or mint,x,.375,z,.14,.08,.14,neon)
+                local hub=unit("Scout rotor",root)
+                for i=0,2 do
+                    local blade=A(0,2*pi*i/3,0)*CF(0,0,-.37)*A(0,.08,.15*j*q)
+                    piece(hub,"Blade",carbon,blade,V(.116,.025,.66))
+                    piece(hub,"Tip",ink,blade*CF(0,0,-.275),V(.118,.027,.077))
+                end
+                piece(hub,"Axle",steel,CF()*A(0,0,pi/2),V(.096,.12,.12),metal,Enum.PartType.Cylinder)
+                local at=CF(x,.703,z)
+                hub:PivotTo(at)
+                table.insert(r.props,{hub=hub,at=at,dir=q*j})
+            end
+        end
+        r.boxes={{V(0,.41,0),V(1.24,.46,1.24)}}
     elseif k=="battery" then
         box("Frame",dark,0,1.55,0,4.7,.67,11.4)
-        box("Cab",olive,0,3.28,-2.14,4.96,3.36,3.52)
+        local paint,edge,rubber=rgb(92,105,68),rgb(53,63,45),rgb(24,28,26)
+        local cyl=Enum.PartType.Cylinder
+        r.core=box("Cab",olive,0,2.69,-2.14,4.96,2.18,3.52)
+        box("Roof",paint,0,4.97,-2.14,5.16,.22,3.75)
+        box("Rain channel",edge,0,4.84,-2.14,5.25,.075,3.87)
+        box("Rear bulkhead",olive,0,4.25,-.44,4.96,1.34,.15)
         box("Bonnet",olive,0,2.58,-4.65,4.65,1.86,2.24)
+        box("Bonnet lip",paint,0,3.54,-4.81,4.73,.11,2.17)
+        box("Hood seam",edge,0,3.608,-4.8,.081,.05,2.21)
         box("Grille",black,0,2.54,-5.8,3.08,1.52,.16)
-        for i=-5,5 do box("Fin",steel,i*.26,2.55,-5.93,.11,1.4,.09) end
+        box("Bumper",edge,0,1.4,-5.97,5.84,.45,.36)
+        box("Winch",steel,0,1.48,-6.18,1.56,.36,.26)
+        box("Windshield split",edge,0,4.24,-3.935,.12,1.22,.13)
+        box("Bed",olive,0,2.14,2.63,5.06,.26,6.04)
+        box("Tail bar",dark,0,1.45,5.77,5.49,.42,.31)
+        for i=-6,6 do box("Fin",steel,i*.23,2.55,-5.93,.085,1.4,.09) end
+        for _,z in ipairs({-4.1,2.18,4.58}) do box("Axle",dark,0,1.17,z,4.77,.28,.28,metal,nil,cyl) end
+        r.wheels={}
         for _,q in ipairs(sides) do
-            box("Windscreen",sky,q*1.17,4.15,-3.93,2.14,1.21,.13,material.Glass)
-            box("Glass",sky,q*2.49,4.1,-2.19,.06,1.16,2.8,material.Glass)
+            local glass=rgb(79,106,114)
+            local shield=box("Windscreen",glass,q*1.21,4.25,-3.93,2.28,1.17,.08,material.Glass)
+            shield.Reflectance=.25 shield.Transparency=.23
+            rod(root,"Wiper",black,V(q*.35,3.79,-4.01),V(q*1.69,4.21,-4.01),.05,.05)
+            box("Glass",glass,q*2.48,4.21,-2.19,.06,1.3,2.86,material.Glass).Transparency=.24
+            for _,z in ipairs({-3.77,-.63}) do box("Pillar",paint,q*2.436,4.18,z,.18,1.34,.33) end
+            box("Door seam",edge,q*2.49,2.65,-2,.07,1.88,2.46)
+            local door=box("Door",paint,q*2.53,2.65,-2,.065,1.78,2.37)
+            if not preview then
+                local gui=make("SurfaceGui",door,{Name="Fleet number",CanvasSize=Vector2.new(320,240),
+                    Face=q>0 and Enum.NormalId.Right or Enum.NormalId.Left,LightInfluence=.76,MaxDistance=135})
+                make("TextLabel",gui,{Size=UDim2.fromScale(.66,.38),Position=UDim2.fromScale(.17,.28),
+                    Text="016",Font=Enum.Font.GothamBold,TextScaled=true,TextColor3=rgb(209,209,181),
+                    TextTransparency=.17,BackgroundTransparency=1})
+            end
+            for i=1,7 do
+                local hue=i%2==0 and rgb(106,98,72) or edge
+                box("Weathering",hue,q*2.568,1.83+.037*(i%3),-3.13+.274*i,.024,.044,.16+i*.023,
+                    metal,A(.08*math.sin(3*i),0,0))
+            end
+            box("Handle",steel,q*2.61,3.31,-1.23,.14,.09,.38)
             box("Step",dark,q*2.55,1.45,-1.53,.81,.21,2.76)
-            tube(root,"Headlight",bulb,CF(1.93*q,3.11,-5.82),.21,.56)
+            for j=0,5 do box("Step rib",steel,q*2.65,1.57,-.49-j*.41,.59,.046,.09) end
+            rod(root,"Mirror stem",edge,V(q*2.4,3.62,-3.7),V(q*3.06,4.39,-3.38),.075,.075)
+            box("Mirror case",black,q*3.06,4.37,-3.39,.51,.73,.11)
+            box("Mirror",chrome,q*3.06,4.37,-3.32,.42,.64,.04).Reflectance=.48
+            box("Arch",paint,q*2.56,2.51,-4.15,1.26,.19,2.87)
+            box("Mudguard",edge,q*2.54,2.55,3.37,1.18,.15,4.98)
+            box("Mud flap",rubber,q*2.46,1.55,5.83,1.06,1.76,.09)
+            tube(root,"Rim",dark,CF(1.93*q,3.11,-5.82),.25,.69)
+            tube(root,"Headlight",bulb,CF(1.93*q,3.11,-5.962),.062,.54).Material=neon
+            tube(root,"Tail lamp",red,CF(2.07*q,1.48,5.98),.16,.3).Material=neon
+            for j=0,4 do
+                box("Vent",edge,q*2.343,3.04,-5.42+.26*j,.073,.64,.094)
+                tube(root,"Rivet",steel,CF(q*(.39+j*.48),1.41,-6.168),.054,.103)
+            end
+            box("Tool locker",paint,q*2.04,1.7,.32,1.01,1.02,1.41)
+            box("Clasp",chrome,q*2.574,1.82,.33,.06,.24,.14)
             for _,z in ipairs({-4.1,2.18,4.58}) do
-                box("Tyre",tire,2.39*q,1.17,z,1.1,2.34,2.34,metal,nil,Enum.PartType.Cylinder)
-                box("Hub",olive,2.99*q,1.17,z,.18,1.17,1.17,metal,nil,Enum.PartType.Cylinder)
+                local wheel=unit("Wheel",root)
+                piece(wheel,"Tyre",tire,CF(),V(1.1,2.25,2.25),material.Rubber,cyl)
+                for j=0,13 do
+                    local a=A(j*pi/7,0,0)
+                    piece(wheel,"Tread",rubber,a*CF(0,1.128,0),V(1.126,.084,.236),material.Rubber)
+                    if j%2==0 then
+                        piece(wheel,"Lug",steel,a*CF(q*.676,.374,0),V(.095,.087,.087),metal,cyl)
+                    end
+                end
+                piece(wheel,"Rim",dark,CF(q*.549,0,0),V(.12,1.51,1.51),metal,cyl)
+                piece(wheel,"Hub",paint,CF(q*.601,0,0),V(.111,1.19,1.19),metal,cyl)
+                piece(wheel,"Cap",edge,CF(q*.69,0,0),V(.199,.52,.52),metal,cyl)
+                local at=CF(2.39*q,1.17,z)
+                wheel:PivotTo(at)
+                table.insert(r.wheels,{hub=wheel,at=at,front=z<0})
             end
             rod(root,"Support",steel,V(1.64*q,1.85,4.32),V(1.64*q,4.35,2.54),.27,.28)
+            rod(root,"Piston",chrome,V(1.64*q,3.87,2.86),V(1.64*q,4.72,2.17),.16,.16)
         end
         r.rack=unit("Rails",root)
         for _,z in ipairs({-3.1,0,3.1}) do
@@ -5378,7 +5689,7 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         api:Notify(tr(ru,en),"info")
     end
     -- IDs are scoped to one owner. Only the local order is editable.
-    local function create(kind,at,i,alt,player,legacy)
+    local function create(kind,at,i,alt,player,legacy,previous)
         local r
         if kind=="bike" then r=pitbike() bikePose(r,at)
         elseif kind=="gun" or kind=="auto" then r=turret(at,kind=="auto")
@@ -5394,8 +5705,12 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
             end
             r={root=root,base=at,scale=1,boxes={{V(0,1.24,0),V(1.88,1.24,1.3)}}}
             if i~=0 then r.sign=tag(root,lid,"Owner",tostring((player or user).Name),ink,1.3,65) end
-        elseif kind=="house" or kind=="net" or kind=="wall" then r=structure(kind,at,i,alt,legacy)
+        elseif kind=="house" or kind=="flats" or kind=="net" or kind=="wall" or kind=="block" or kind=="slab" then
+            r=structure(kind,at,i,alt,legacy,previous)
         else r=fieldModel(kind,at,i==0) end
+        -- These builders author parts in world coordinates. Give the
+        -- assembled model its real pivot before gravity or interpolation.
+        if r.parts or kind=="crate" or kind=="auto" or kind=="gun" then r.root.WorldPivot=at end
         r.id,r.slot=i,kind
         return r
     end
@@ -5482,8 +5797,11 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
             if not live(old) and (old.slot==k or #b.order>=120) then b:erase(old) end
         end
         local n,first=total(k=="house" and k or key)
+        if (k=="house" or k=="flats") and total("house")+total("flats")>=10 then
+            info("Лимит домов  ·  10","House limit  ·  10") return
+        end
         if n>=cap then
-            if k=="net" or k=="crate" or k=="scout" or k=="bird" or k=="deck" or k=="sack" then
+            if k=="block" or k=="slab" or k=="flats" or k=="net" or k=="crate" or k=="scout" or k=="bird" or k=="deck" or k=="sack" then
                 info("Лимит объектов  ·  "..cap,"Object limit  ·  "..cap) return
             end
             b:erase(first)
@@ -5854,7 +6172,7 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
                     rubble[key]=cell
                 end
                 for other,q in pairs(cell) do
-                    if not other.Parent then cell[other]=nil
+                    if not other.Parent or other.Transparency>=1 then cell[other]=nil
                     elseif abs(q.x-point.X)<(w+q.w)*.5 and abs(q.z-point.Z)<(d+q.d)*.5 and q.floor<=point.Y+1 then
                         y=math.max(y,q.top)
                     end
@@ -5900,6 +6218,19 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
                     local w=e.spin*dt
                     p.CFrame=(p.CFrame+delta)*A(w.X,w.Y,w.Z)
                 end
+            elseif p.Parent and e.flight then
+                local point=e.a:Lerp(e.to,t)
+                p.CFrame=CF(point)*e.rot
+                p.Transparency=t^5
+                e.halo.CFrame=p.CFrame*CF(0,0,.082)
+                e.halo.Transparency=.59+.41*t^3
+                if expired and e.strike then
+                    for j=1,4 do
+                        local dust=piece(scene:pile(),"Impact fleck",j==1 and bulb or steel,
+                            CF(e.to-e.dir*.065),V(.065,.065,.132),j==1 and neon or smooth)
+                        animate({part=dust,shard=UP*(j+1)+V(math.sin(j*2.7),0,math.cos(j*2.7))*3-e.dir*2.4,life=.16+j*.016})
+                    end
+                end
             elseif p.Parent and e.shard then
                 p.CFrame=(p.CFrame+(e.shard-UP*e.age*24)*dt)*A(dt*8,0,dt*4)
                 p.Transparency=t
@@ -5936,9 +6267,15 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
             local at=CFrame.lookAt(a,a+dir)
             local shell=piece(scene:pile(),"Case",brass,at*CF(.12,.03,1.51),V(.118,.05,.05),metal,Enum.PartType.Cylinder)
             animate({part=shell,shard=at.RightVector*5+UP*3,life=.46})
-            if len<875 then
-                local dust=piece(scene:pile(),"Dust",steel,CF(z-dir*.04),V(.23,.23,.23),smooth,Enum.PartType.Ball)
-                animate({part=dust,shard=UP*2-dir*1.6,life=.16})
+            -- A moving core with a translucent jacket, followed by a small
+            -- impact puff. Hits still resolve on the original shot clock.
+            if #b.fx<160 then
+                local width=k==3 and .126 or .079
+                local core=piece(scene:pile(),"Bullet",bulb,at,V(width,width,.29),neon,Enum.PartType.Ball)
+                local halo=piece(core,"Glow",rgb(255,134,83),at,V(width*1.94,width*1.94,.48),neon,Enum.PartType.Ball)
+                halo.Transparency=.66
+                animate({part=core,halo=halo,flight=true,a=a,to=z,rot=at.Rotation,dir=dir,
+                    life=clamp(len/1400,.055,.32),strike=len<875})
             end
             if done then done() end
         end
@@ -5960,14 +6297,14 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
             if not r or (r.torn and not selecting) or (not selecting and not drone and (r==b.rideItem or r==b.stationItem or r==b.control)) then return end
             local offset=r.base.Position-from
             local near=from+dir*clamp(offset:Dot(dir),0,d.Magnitude)
-            if (near-r.base.Position).Magnitude>34+extra then return end
+            if (near-r.base.Position).Magnitude>(slot=="flats" and 52 or 34)+extra then return end
             local shape=r
-            if (selecting or drone) and slot=="net" then
+            if (selecting or (drone and not r.mesh)) and slot=="net" then
                 local half=2.5/.28
                 if not r.alt then shape={base=r.base,scale=1,boxes={{V(0,half,0),V(half,half,.09)}}}
                 else shape={base=r.base,scale=1,boxes={{V(0,9,0),V(half,.09,half)},r.boxes[1],r.boxes[2],r.boxes[5],r.boxes[6]}} end
             end
-            local obj,t=sweepVan(shape,a,a+d,V(1,1,1)*extra,limit+.00001)
+            local obj,t=sweepVan(shape,a,a+d,V(1,1,1)*(drone and r.mesh and math.max(.81,extra) or extra),limit+.00001)
             if obj and t<=limit+.00001 then
                 limit=t
                 hit={Position=obj.Position,Normal=obj.Normal,item=r,slot=slot,owner=owner,gen=r.id}
@@ -6056,18 +6393,18 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
             peer.blasts[s.n]=true
         elseif s.n>(b.joinSeq or 0) then
             local impact={n=s.n,k=s.k,z=s.z,light=s.light}
-            if s.s=="house" or s.s=="net" then impact.s,impact.u,impact.j=s.s,s.u,s.j end
+            if s.s=="house" or s.s=="net" or s.s=="flats" or s.s=="block" or s.s=="slab" then impact.s,impact.u,impact.j=s.s,s.u,s.j end
             b.impacts[#b.impacts+1]={s=impact,t=scene.now}
             if #b.impacts>6 then table.remove(b.impacts,1) end
             scene.dirty=true
         end
-        if s.u==uid and (s.s=="house" or s.s=="net") then
+        if s.u==uid and (s.s=="house" or s.s=="net" or s.s=="flats" or s.s=="block" or s.s=="slab") then
             local direct=b.items[s.j]
             if not direct or direct.slot~=s.s then return false end
         end
         local z=pos(s.z)
         for _,r in ipairs(b.order) do
-            if r.parts and (r.base.Position-z).Magnitude<35 then
+            if r.parts and (r.base.Position-z).Magnitude<(r.slot=="flats" and 54 or 35) then
                 fracture(r,z,scene,s.k==4 and not s.light,s.k==2)
                 if r.torn then b:counts(r) end
             end
@@ -6100,7 +6437,11 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         if s.u~=uid then return end
         local r=b.items[s.j]
         if r and r.slot==s.s and not r.broken then
-            if s.s=="wall" and (s.k==1 or s.k==3) then fracture(r,z,scene,false,false,true) return end
+            if (s.s=="wall" or s.s=="net" or s.s=="block" or s.s=="slab") and (s.k==1 or s.k==3) then
+                fracture(r,z,scene,false,false,true)
+                if r.torn then b:counts(r) end
+                return
+            end
             if b:fieldHit(r,s,z,from) then return end
         end
         if s.s=="hatch" then
@@ -6131,7 +6472,7 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
             end
         elseif s.s=="crate" and r and r.slot=="crate" and (r.base.Position-z).Magnitude<5 then
             ruin(r,user)
-        elseif s.s=="house" and s.k==1 and r and r.slot=="house" then
+        elseif (s.s=="house" or s.s=="flats") and s.k==1 and r and r.slot==s.s then
             local at=r.base:PointToObjectSpace(z)
             for i,pane in ipairs(r.parts) do
                 if pane.Name=="Window" and not r.lost[i] then
@@ -6144,12 +6485,22 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
                     end
                 end
             end
-        elseif (s.k==2 or s.k==1) and (s.s=="v" or s.s=="p") then
+        elseif (s.k==2 or s.k==1 or (s.k==3 and s.s=="p")) and (s.s=="v" or s.s=="p") then
             local vehicle
             for _,obj in pairs(slots) do
                 if obj.id==s.j and obj.kind==(s.s=="v" and 1 or 2) then vehicle=obj break end
             end
-            if s.k==1 then
+            if vehicle and s.s=="p" and not vehicle.hit and s.k~=2 then
+                local at=vehicle.base:PointToObjectSpace(z)/vehicle.scale
+                if at.Magnitude>10 then return end
+                local weight=abs(at.X)>1.28 and (at.X<0 and 1 or 16) or 256
+                local old=vehicle.wear or 0
+                local count=math.floor(old/weight)%16
+                local damage=math.min(15,count+(s.k==3 and 4 or 1))
+                airframe(vehicle,old+(damage-count)*weight,b)
+                scene.dirty=true
+                if not (vehicle.port and vehicle.starboard) and math.floor(vehicle.wear/256)<12 and damage<12 then return end
+            elseif s.k==1 then
                 if vehicle and s.s=="v" and not vehicle.hit then
                     local v=vehicle.base:PointToObjectSpace(z)/vehicle.scale
                     if v.Y>3.44 and v.Y<4.96 and v.Z< -1.26 and v.Z> -4.43 then
@@ -6230,9 +6581,38 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         if not h or not root or (root.Position-h.Position).Magnitude>85 then preview.root.Parent=nil return end
         local at=CF(h.Position)*A(0,mode.angle,0)
         local ok=h.Normal.Y>.82
-        local house=mode.k=="house"
+        local house=mode.k=="house" or mode.k=="flats"
         local spec=field[mode.key]
         local width,depth=spec[1],spec[2]
+        local modular=mode.k=="block" or mode.k=="slab"
+        if modular and h.Instance then
+            -- Snap relative to the struck panel, not the world grid. The
+            -- projected half extent also fits a rotated second skin.
+            local function snap(owner)
+                for _,obj in pairs(owner.items or {}) do
+                    if h.Instance.Parent==obj.root and (obj.slot=="block" or obj.slot=="slab") and live(obj) then
+                        local base=obj.base
+                        local old=field[obj.slot]
+                        local normal=h.Normal
+                        if normal.Y>.85 then
+                            at=CF(base.Position+UP*old[3])*at.Rotation
+                        elseif normal.Y<-.85 then
+                            at=CF(base.Position-UP*spec[3])*at.Rotation
+                        else
+                            local axis=abs(normal:Dot(base.RightVector))>.9 and base.RightVector or base.LookVector
+                            if axis:Dot(normal)<0 then axis=-axis end
+                            local function extent(frame,box)
+                                return abs(axis:Dot(frame.RightVector))*box[1]+abs(axis:Dot(frame.LookVector))*box[2]
+                            end
+                            at=CF(base.Position+axis*(extent(base,old)+extent(at,spec)))*at.Rotation
+                        end
+                        ok=true
+                        return true
+                    end
+                end
+            end
+            if not snap(self) then for _,peer in pairs(scene.peers) do if snap(peer) then break end end end
+        end
         local delta=at:PointToObjectSpace(root.Position)
         if house and abs(delta.X)<width+1 and abs(delta.Z)<depth+1 then ok=false end
         local function occupiedBy(p)
@@ -6242,6 +6622,12 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
                     if mode.k=="sack" and r.slot=="sack" and h.Instance==r.collider then
                         at=r.base*CF(0,spec[3],0)
                         ok=h.Normal.Y>.85
+                    elseif modular and (r.slot=="block" or r.slot=="slab") then
+                        local other=field[r.slot]
+                        if offset.Y<spec[3]-.025 and offset.Y+other[3]>.025 and overlap2(at,spec,r.base,other) then return true end
+                    elseif house and (r.slot=="house" or r.slot=="flats") then
+                        local other=field[fieldKey(r.slot,r.alt)]
+                        if offset.Y<spec[3] and offset.Y+other[3]>0 and overlap2(at,spec,r.base,other) then return true end
                     elseif r.slot==mode.k and abs(offset.Y)<(house and 8 or .6) then
                         local other=field[fieldKey(r.slot,r.alt)]
                         if mode.k=="net" then
@@ -6302,7 +6688,7 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         if not m.at then info("Проверь место установки.","Check placement.") return end
         local r=spawnItem(m.k,m.at,m.alt)
         if not r then return end
-        if m.k~="net" and m.k~="sack" and m.k~="wall" and m.k~="barricade" then self:cancelBuild() end
+        if m.k~="net" and m.k~="sack" and m.k~="block" and m.k~="slab" and m.k~="barricade" then self:cancelBuild() end
     end
 
     local function moveItem(r,at)
@@ -6325,6 +6711,11 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
             if r.base~=goal then r.base=goal r.root:PivotTo(goal) end
         end
         if r.slot=="scout" then
+            if r.launched then
+                r.phase=((r.phase or 0)+dt*49)%(2*pi)
+                for _,p in ipairs(r.props) do p.hub:PivotTo(r.base*p.at*A(0,r.phase*p.dir,0)) end
+                r.gimbal:PivotTo(r.base*CF(0,.36,-.67)*A(r.pitch or 0,0,0))
+            end
             audio:scout(r,dt,b.control==r)
         elseif r.rotor then
             local light=r.flying and scene.now%1.35<.14
@@ -6345,6 +6736,17 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
             local at=r.base*V(0,4.76,2.13)
             r.rack:PivotTo(CFrame.lookAt(at,at+r.dir)*A(.51,0,0))
         end
+        if r.wheels then
+            local delta=r.lastWheel and r.base.Position-r.lastWheel or ZERO
+            r.lastWheel=r.base.Position
+            if delta.Magnitude>.0001 or r.lastSteer~=r.steer then
+                r.spin=((r.spin or 0)-delta:Dot(r.base.LookVector)/1.17)%(2*pi)
+                for _,wheel in ipairs(r.wheels) do
+                    wheel.hub:PivotTo(r.base*wheel.at*A(0,wheel.front and (r.steer or 0) or 0,0)*A(r.spin,0,0))
+                end
+                r.lastSteer=r.steer
+            end
+        end
         if r.rounds and r.drawn~=r.ammo then
             for i,round in ipairs(r.rounds) do
                 round.Transparency=i<=r.ammo and 0 or 1
@@ -6357,8 +6759,76 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
     end
     local function clearHeat()
         if b.thermal then b.thermal:Destroy() b.thermal=nil end
-        for _,h in pairs(b.heat or {}) do h:Destroy() end
-        b.heat={}
+        if b.hotView then b.hotView:Destroy() b.hotView=nil end
+        b.heat={} b.afterimages={}
+    end
+    local function startFeed()
+        if not b.console then return end
+        b.blur=make("BlurEffect",workspace.CurrentCamera,{Name="Scout signal",Size=2})
+        b.video=make("Frame",b.console,{Name="Downlink",Size=UDim2.fromScale(1,1),BorderSizePixel=0,
+            BackgroundColor3=rgb(14,22,25),BackgroundTransparency=.9,ClipsDescendants=true,ZIndex=3})
+        b.snow={}
+        for i=1,84 do
+            make("Frame",b.video,{Name="Scan",Size=UDim2.new(1,0,0,1),Position=UDim2.fromScale(0,i/85),
+                BackgroundColor3=black,BackgroundTransparency=.89,BorderSizePixel=0,ZIndex=4})
+        end
+        for i=1,72 do
+            b.snow[i]=make("Frame",b.video,{Name="Noise",BorderSizePixel=0,ZIndex=5,
+                BackgroundColor3=i%3==0 and black or ink,Visible=false})
+        end
+        b.noiseAt=0 b.loss=0
+    end
+    local function feed(r)
+        if not b.video or scene.now<b.noiseAt then return end
+        b.noiseAt=scene.now+.055
+        local d=r.base.Position-b.seat.root.Position
+        local blocked=d.Magnitude>8 and workspace:Raycast(b.seat.root.Position,d,b.ray)
+        local loss=clamp(d.Magnitude/1450+(blocked and .37 or 0)+b.speed.Magnitude*.0015,0,1)
+        b.loss=damp(b.loss,loss,6,.055)
+        local t=scene.now
+        local glitch=math.sin(t*7.2)+math.sin(t*13.7)>1.93-b.loss*.8
+        local strength=.1+b.loss*.54+(glitch and .28 or 0)
+        b.blur.Size=1.5+strength*4
+        b.video.BackgroundTransparency=b.thermal and .94 or .92-strength*.11
+        for i,p in ipairs(b.snow) do
+            local band=i<=3
+            local macro=i>60
+            local u=math.sin(48*t+i*17.16)*128%1
+            local v=math.sin(77*t+i*9.41)*339%1
+            p.Visible=not macro or glitch
+            if p.Visible then
+                local x,y=math.floor(u*94)/94,math.floor(v*56)/56
+                p.Position=UDim2.fromScale(band and 0 or x,band and (t*.32+i*.33)%1 or y)
+                p.Size=band and UDim2.new(1,0,0,math.floor(3+strength*v*34))
+                    or macro and UDim2.fromScale(3/94,2/56) or UDim2.fromOffset(2+u*26*strength,1+v*2)
+                p.BackgroundTransparency=clamp(1-strength*(band and .28 or macro and .41 or .72),.3,.99)
+            end
+        end
+    end
+    local function thermalOn()
+        local cam=workspace.CurrentCamera
+        -- The GUI viewport is composited after the world colour grade. Even
+        -- bright architecture stays dark while untextured bodies stay white.
+        b.thermal=make("ColorCorrectionEffect",cam,{Name="White hot",Saturation=-1,
+            Contrast=-.12,Brightness=-.04,TintColor=rgb(74,77,80)})
+        b.hotView=make("ViewportFrame",b.console,{Name="IR silhouettes",CurrentCamera=cam,
+            Ambient=rgb(255,255,255),LightColor=black,Size=UDim2.fromScale(1,1),BackgroundTransparency=1,ZIndex=2})
+        b.checkAt=0
+    end
+    local function observers()
+        local list={}
+        local players=game:GetService("Players")
+        local ok,all=pcall(function() return players:GetPlayers() end)
+        if ok and all then
+            for _,pl in ipairs(all) do
+                if pl~=user then
+                    local key=tostring(pl.UserId)
+                    list[key]=scene.peers[key] or {uid=key,player=pl}
+                end
+            end
+        end
+        for id,p in pairs(scene.peers) do list[id]=p end
+        return list
     end
     function b:clearSignals()
         clearHeat()
@@ -6379,7 +6849,9 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
     end
     local function observe(r,p)
         local root=rootOf(p.player)
-        if not root or not p.state.kit or p.state.kit.dead or not r.launched or r.broken then return end
+        local hum=root and p.player.Character:FindFirstChildOfClass("Humanoid")
+        if not hum or hum.Health<=0 or (p.state and p.state.kit and p.state.kit.dead)
+            or not r or not r.launched or r.broken then return end
         local at=r.base.Position+UP*.34
         local z=root.Position+UP*1.35
         if (z-at).Magnitude>1150 or not visible(at,z,p.player.Character) then return end
@@ -6388,7 +6860,7 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
     local function markTarget(r)
         local cam=workspace.CurrentCamera
         local best,chosen=1-.007/4^(b.zoomStep-1)
-        for _,p in pairs(scene.peers) do
+        for _,p in pairs(observers()) do
             local z=observe(r,p)
             if z then
                 local score=(z-cam.CFrame.Position).Unit:Dot(cam.CFrame.LookVector)
@@ -6402,10 +6874,13 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         b.checkAt=0
     end
     local function track()
-        local tracked=b.mark
+        if not b.thermal and not b.mark then return end
+        local list=observers()
+        local tracked=b.mark and list[b.mark.uid]
+        if tracked and tracked.player~=b.mark.player then tracked=nil end
         local spotted
         for _,r in ipairs(b.order) do
-            if r.slot=="scout" and live(r) and r.launched and tracked and scene.peers[tracked.uid]==tracked then
+            if r.slot=="scout" and live(r) and r.launched and tracked then
                 local z,root=observe(r,tracked)
                 if z then
                     spotted=root
@@ -6428,17 +6903,56 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         end
         if b.thermal then
             local seen={}
-            for _,p in pairs(scene.peers) do
+            local cam=workspace.CurrentCamera
+            for _,p in pairs(list) do
                 local char=p.player.Character
-                if char and observe(b.control,p) then
+                local z,root=observe(b.control,p)
+                local inside=true
+                if z and cam.WorldToViewportPoint then local _,on=cam:WorldToViewportPoint(z) inside=on end
+                if z and inside then
                     seen[char]=true
-                    if not b.heat[char] then
-                        b.heat[char]=make("Highlight",workspace.CurrentCamera,{Adornee=char,DepthMode=Enum.HighlightDepthMode.Occluded,
-                            FillColor=ink,OutlineColor=ink,FillTransparency=.06,OutlineTransparency=.51})
+                    local heat=b.heat[char]
+                    if not heat then
+                        heat={parts={},at=root.Position,next=0}
+                        b.heat[char]=heat
+                        for _,part in ipairs(char:GetChildren()) do
+                            if part:IsA("BasePart") and part~=root and part.Transparency<.99 then
+                                local hot=piece(b.hotView,"White hot body",rgb(255,255,255),part.CFrame,part.Size,
+                                    smooth,part.Name=="Head" and Enum.PartType.Ball or nil)
+                                heat.parts[part]=hot
+                            end
+                        end
                     end
+                    local moving=(root.Position-heat.at).Magnitude>.2
+                    local trail=moving and scene.now>=heat.next
+                    for part,hot in pairs(heat.parts) do
+                        if not part.Parent then hot:Destroy() heat.parts[part]=nil
+                        else
+                            local clear=visible(cam.CFrame.Position,part.Position,char)
+                            if trail and hot.Transparency==0 and #b.afterimages<144 and
+                                (part.Name=="Head" or part.Name:find("Torso") or part.Name:find("Leg")) then
+                                local ghost=piece(b.hotView,"Heat trail",ink,hot.CFrame,hot.Size,smooth,hot.Shape)
+                                table.insert(b.afterimages,{p=ghost,time=scene.now,char=char})
+                            end
+                            hot.Transparency=clear and 0 or 1
+                            hot.CFrame=part.CFrame
+                        end
+                    end
+                    if trail then heat.next=scene.now+.105 heat.at=root.Position end
                 end
             end
-            for char,h in pairs(b.heat) do if not seen[char] then h:Destroy() b.heat[char]=nil end end
+            for char,h in pairs(b.heat) do
+                if not seen[char] then
+                    for _,part in pairs(h.parts) do part:Destroy() end
+                    b.heat[char]=nil
+                end
+            end
+            for i=#b.afterimages,1,-1 do
+                local t=b.afterimages[i]
+                local age=(scene.now-t.time)/.56
+                if age>=1 or not seen[t.char] then t.p:Destroy() table.remove(b.afterimages,i)
+                else t.p.Transparency=.57+.43*age end
+            end
         end
     end
     local function radarTick()
@@ -6505,10 +7019,10 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
             info("Сначала приземлись","Land first") return
         end
         if self.seat then
-            if r.slot=="bird" then self.seat.flat=r.base end
+            if r.slot=="bird" or r.slot=="battery" then self.seat.flat=r.base end
             local saved=self.seat.root.CFrame
             self:releaseSeat(self.seat)
-            if r.slot~="bird" and self.seat.root.Parent then self.seat.root.CFrame=saved end
+            if r.slot=="scout" and self.seat.root.Parent then self.seat.root.CFrame=saved end
             self.seat=nil
         end
         clearHeat()
@@ -6522,6 +7036,8 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         end
         if r.slot=="scout" then
             audio:leaveScout(r.broken)
+            if self.blur then self.blur:Destroy() self.blur=nil end
+            if self.video then self.video:Destroy() self.video=nil self.snow=nil end
             for _,p in ipairs(r.root:GetDescendants()) do if p:IsA("BasePart") then p.LocalTransparencyModifier=0 end end
         end
         local c=self.savedCamera
@@ -6529,6 +7045,10 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
             c.cam.CameraType=c.mode c.cam.FieldOfView=c.fov c.cam.CFrame=c.cf c.cam.Focus=c.focus
             input.MouseBehavior=c.mouse input.MouseIconEnabled=c.icon
             self.savedCamera=nil
+        end
+        if r.slot=="battery" then
+            self.driving=false r.steer=0
+            if r.engine then r.engine:Stop() end
         end
         if self.console then self.console.Visible=false end
         self.control=nil self.trigger=nil self.lockPoint=nil self.armed=false self.pressed=nil
@@ -6555,6 +7075,7 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
             end
             r.engine:Play()
         elseif r.slot=="scout" then
+            startFeed()
             if r.launched then
                 audio:one("chime",.57,1.28,0,.38)
             else
@@ -6565,7 +7086,12 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
             r.launched=true
             for _,p in ipairs(r.root:GetDescendants()) do if p:IsA("BasePart") then p.LocalTransparencyModifier=1 end end
         else
-            b.center=r.base.Position b.mapHeight=180
+            b.center=r.base.Position b.mapHeight=180 b.mapGoal=180 b.driving=false
+            b.seat.clearance=4.46
+            if not r.engine then
+                r.engine=make("Sound",r.core,{Name="Truck engine",SoundId="rbxassetid://"..sounds.bikeEngine[1],
+                    Looped=true,Volume=0,PlaybackSpeed=.57,RollOffMinDistance=9,RollOffMaxDistance=105})
+            end
         end
         cam.CameraType=Enum.CameraType.Scriptable
         cam.FieldOfView=65
@@ -6616,7 +7142,7 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
     end
     local function fireRack()
         local r=b.control
-        if not b.lockPoint or not r or r.slot~="battery" or r.ammo<1 or scene.now<(r.next or 0) then return end
+        if b.driving or not b.lockPoint or not r or r.slot~="battery" or r.ammo<1 or scene.now<(r.next or 0) then return end
         local a=r.rounds[r.ammo].CFrame*V(0,0,-3.41)
         local z=b.lockPoint
         if (z-a).Magnitude>850 then return end
@@ -6639,6 +7165,7 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         local r=b.control
         if not r or remote.inMenu or remote.unfocused or (remote.menu and remote.menu.Visible) then return end
         if r.slot=="battery" then
+            if b.driving then return end
             local a,d=cursor()
             if not a then return end
             local hit=workspace:Raycast(a,d*1800,b.ray)
@@ -6660,14 +7187,21 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         local r=self.control
         if key==K.X or key==K.E then self:exitField()
         elseif r.slot=="battery" then
-            if key==K.R then fireRack()
-            elseif key==K.Z then self.mapHeight=self.mapHeight>200 and 180 or 430 end
+            if key==K.C then
+                self.driving=not self.driving
+                self.lockPoint=nil self.center=r.base.Position
+                self.seat.velocity=0 r.steer=0 r.dir=r.base.LookVector
+                if self.driving then r.engine:Play() else r.engine:Stop() end
+                audio:one("latch",.8,1)
+            elseif key==K.R then fireRack()
+            elseif key==K.Z then self.mapGoal=self.mapGoal<300 and 430 or self.mapGoal<700 and 900 or 180
+            elseif key==K.Minus then self.mapGoal=math.min(1200,self.mapGoal*1.35)
+            elseif key==K.Equals then self.mapGoal=math.max(75,self.mapGoal/1.35) end
         elseif r.slot=="bird" then
             if key==K.C then self.third=not self.third
             elseif key==K.One or key==K.R then self.armed=not self.armed end
         elseif key==K.T then
-            if self.thermal then clearHeat()
-            else self.thermal=make("ColorCorrectionEffect",workspace.CurrentCamera,{Name="White hot",Saturation=-1,Contrast=.37,Brightness=-.17}) end
+            if self.thermal then clearHeat() else thermalOn() end
             audio:one("relay",.69,self.thermal and 1.47 or .86,0,.31)
         elseif key==K.M then markTarget(r)
         elseif key==K.Z then
@@ -6680,16 +7214,22 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         if not b.console then return end
         local battery=r.slot=="battery"
         local bird=r.slot=="bird"
-        b.rackPanel.Visible=battery
+        b.rackPanel.Visible=battery and not b.driving
         b.reticle.Visible=not battery b.reticle.Parent.Visible=not battery
         local fmt=string.format
         if battery then
+            if b.driving then
+                b.header.Text=tr("КАТЮША   /   ВОЖДЕНИЕ","KATYUSHA   /   DRIVE")
+                b.telemetry.Text=fmt("%03d km/h    •    %02d / 16",math.floor(abs(b.seat.velocity)*1.008),r.ammo)
+                b.hint.Text=tr("WASD  ехать    Пробел  тормоз    C  карта    X  выход","WASD  drive    Space  brake    C  map    X  exit")
+                return
+            end
             local target=b.lockPoint
             local delta=(target or r.base.Position)-r.base.Position
             local az=math.deg(math.atan2(delta.X,-delta.Z))%360
             b.header.Text=tr("КАТЮША   /   ПЛАНШЕТ","KATYUSHA   /   MAP")..fmt("      %02d / 16",r.ammo)
             b.telemetry.Text=target and fmt("AZ   %03d°    •    %03d m    •    %.1f s",math.floor(az),math.floor(delta.Magnitude*.28),clamp(delta.Magnitude/195,.09,3.8)) or tr("ВЫБЕРИ ТОЧКУ","SELECT TARGET")
-            b.hint.Text=tr("ЛКМ  цель    R  пуск    WASD  карта    Z  масштаб    X  выход","LMB  target    R  launch    WASD  pan    Z  scale    X  exit")
+            b.hint.Text=tr("C ехать   ЛКМ цель   R пуск   WASD карта   Z/± зум   X выход","C drive   LMB aim   R fire   WASD pan   Z/± zoom   X exit")
             for i,v in ipairs(b.cells) do v.BackgroundColor3=i<=r.ammo and mint or rgb(56,74,78) end
             b.pin.Visible=false
             if target and cam.WorldToViewportPoint then
@@ -6776,6 +7316,7 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
             r.pitch=b.pitch
             cam.CFrame=CF(p+UP*.34)*dir
             cam.FieldOfView=damp(cam.FieldOfView,math.deg(2*math.atan(math.tan(math.rad(32.5))/zoom)),18,dt)
+            feed(r)
         end
         cam.Focus=cam.CFrame*CF(0,0,-36)
     end
@@ -6793,6 +7334,42 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         end
         pad.stock.Text=string.format("%02d / %d   •   %02d s",r.ammo,birdSpec.capacity,math.ceil(b.refill-scene.now))
     end
+    local function driveTruck(r,cam,dt,gas,side,brake)
+        local m=b.seat
+        local remaining=math.min(dt,.16)
+        while remaining>.00001 do
+            local step=math.min(remaining,1/45)
+            remaining=remaining-step
+            local speed=m.velocity
+            local target=brake and 0 or gas*(gas<0 and 12 or 43)
+            local rate=(brake or gas*speed<0) and 48 or gas==0 and 13 or 19
+            speed=speed+clamp(target-speed,-rate*step,rate*step)
+            r.steer=damp(r.steer or 0,-side*.56/(1+(speed/32)^2),7,step)
+            local ds=speed*step
+            if abs(ds)>.00001 then
+                local yaw=m.yaw+ds*math.tan(r.steer)/7.4
+                local dir=A(0,yaw,0).LookVector
+                local at=r.base.Position+dir*ds
+                local floor=ground(at+UP*1.8,3.8)
+                local sign=ds>0 and 1 or -1
+                local wall=workspace:Blockcast(r.base*CF(0,3,-sign*5.69),V(6,4.7,.45),dir*(ds+sign*.41),b.road)
+                if floor and floor.Normal.Y>.76 and abs(floor.Position.Y-r.base.Position.Y)<.95 and
+                    not (wall and abs(wall.Normal.Y)<.7) then
+                    local forward=dir-floor.Normal*dir:Dot(floor.Normal)
+                    m.yaw=yaw
+                    moveItem(r,CFrame.lookAt(floor.Position,floor.Position+forward,floor.Normal))
+                    r.dir=r.base.LookVector
+                else speed=0 end
+            end
+            m.velocity=speed
+        end
+        r.engine.PlaybackSpeed=.55+abs(m.velocity)*.019
+        r.engine.Volume=audio.volume*(.28+abs(m.velocity)*.008)
+        local focus=r.base*V(0,3.48,-1)
+        local eye=clearEye({ray=b.ray},focus,-A(0,m.yaw,0).LookVector*21+UP*8)
+        cam.CFrame=CFrame.lookAt(eye,focus)
+        cam.Focus=CF(focus)
+    end
     local function support(r,dt)
         local at=r.base.Position
         local floor=ground(at+UP*.16,1024)
@@ -6801,13 +7378,73 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         elseif at.Y-floor.Position.Y<.008 then r.drop=0 return end
         r.drop=math.min(85,(r.drop or 0)+dt*65)
         local y=math.max(floor and floor.Position.Y or at.Y-100,at.Y-dt*r.drop)
-        moveItem(r,CF(at.X,y,at.Z)*r.base.Rotation)
+        local frame=CF(at.X,y,at.Z)*r.base.Rotation
+        if r.slot=="bike" then bikePose(r,frame) scene.dirty=true else moveItem(r,frame) end
+    end
+    -- Propagate support through modular rows, including a parallel second
+    -- layer. Rebuild only on the owner, with terrain queried below each row.
+    local function foundations(dt)
+        local blocks,queue,links,held={},{},{},{}
+        for _,r in ipairs(b.order) do
+            if (r.slot=="block" or r.slot=="slab") and live(r) then
+                links[r]={}
+                local spec=field[r.slot]
+                local base=r.base
+                for _,other in ipairs(blocks) do
+                    local dy=other.base.Position.Y-base.Position.Y
+                    local os=field[other.slot]
+                    if dy<=spec[3]+.025 and dy+os[3]>=-.025 and
+                        (other.base.Position-base.Position).Magnitude<5.4 then
+                        local function spans(frame,axis,sz)
+                            return abs(frame.RightVector:Dot(axis))*sz[1]+abs(frame.LookVector:Dot(axis))*sz[2]
+                        end
+                        local diff=other.base.Position-base.Position
+                        local connected=true
+                        local edge=abs(dy-spec[3])<.025 or abs(dy+os[3])<.025
+                        for _,axis in ipairs({base.RightVector,base.LookVector,other.base.RightVector,other.base.LookVector}) do
+                            if abs(diff:Dot(axis))>spans(base,axis,spec)+spans(other.base,axis,os)+(edge and -.04 or .02) then
+                                connected=false break
+                            end
+                        end
+                        if connected then
+                            if dy>=-.03 then table.insert(links[r],other) end
+                            if dy<=.03 then table.insert(links[other],r) end
+                        end
+                    end
+                end
+                blocks[#blocks+1]=r
+                for _,x in ipairs({0,-1.28,1.28}) do
+                    local foot=ground(base*V(x,.04,0),.09)
+                    local parent=foot and foot.Instance and foot.Instance.Parent
+                    if foot and (not parent or (parent.Name~="TCK_block" and parent.Name~="TCK_slab")) then
+                        held[r]=true queue[#queue+1]=r break
+                    end
+                end
+            end
+        end
+        local i=1
+        while i<=#queue do
+            for _,r in ipairs(links[queue[i]]) do
+                if not held[r] then held[r]=true queue[#queue+1]=r end
+            end
+            i=i+1
+        end
+        table.sort(blocks,function(a,b) return a.base.Position.Y<b.base.Position.Y end)
+        for _,r in ipairs(blocks) do
+            if held[r] then r.drop=0 else support(r,dt) end
+        end
     end
     function b:fieldStep(dt)
         service()
+        self.gravity=(self.gravity or 0)+dt
+        local step=self.gravity>=.065 and self.gravity
+        if step then self.gravity=0 foundations(step) end
         for _,r in ipairs(self.order) do
             if live(r) then
-                if r.slot=="sack" or (r.slot=="scout" and not r.launched) then support(r,dt) end
+                if r.slot=="sack" or (r.slot=="scout" and not r.launched) then support(r,dt)
+                elseif step and (r.slot=="crate" or r.slot=="lamp" or r.slot=="scope" or r.slot=="tower" or
+                    r.slot=="barricade" or r.slot=="battery" or r.slot=="gun" or r.slot=="auto"
+                    or r.slot=="deck" or (r.slot=="bike" and r~=self.rideItem)) then support(r,step) end
                 if r.slot=="bird" and not r.flying and not onDeck(r.base) then support(r,dt) end
                 if r.slot=="net" and scene.now>=(r.check or 0) then
                     r.check=scene.now+.4
@@ -6835,14 +7472,22 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         local function key(k) return not paused and input:IsKeyDown(k) and 1 or 0 end
         local K=Enum.KeyCode
         local gas,side,lift=key(K.W)-key(K.S),key(K.D)-key(K.A),key(K.Space)-key(K.LeftControl)
-        local free=paused or r.slot=="battery"
+        local free=paused or (r.slot=="battery" and not self.driving)
         input.MouseBehavior=free and Enum.MouseBehavior.Default or Enum.MouseBehavior.LockCenter
         input.MouseIconEnabled=free and true or false
         if r.slot=="battery" then
-            local center=self.center+V(side,0,-gas)*dt*self.mapHeight*.72
-            if (center-r.base.Position).Magnitude<810 then self.center=center end
-            cam.CFrame=CF(self.center+UP*self.mapHeight)*A(-pi/2,0,0)
-            cam.Focus=CF(self.center)
+            local seat=self.seat
+            if self.driving then
+                driveTruck(r,cam,dt,gas,side,paused or key(K.Space)>0)
+            else
+                self.mapHeight=damp(self.mapHeight,self.mapGoal,11,dt)
+                local center=self.center+V(side,0,-gas)*dt*self.mapHeight*.72
+                if (center-r.base.Position).Magnitude<810 then self.center=center end
+                cam.CFrame=CF(self.center+UP*self.mapHeight)*A(-pi/2,0,0)
+                cam.Focus=CF(self.center)
+            end
+            seat.root.CFrame=r.base*CF(-1.03,3.08,-2.16)
+            seat.hum.Sit=true seat.hum.Jump=false seat.flat=r.base
         else flyField(r,cam,dt,paused,gas,side,lift) end
         overlay(r,cam)
     end
@@ -6975,8 +7620,10 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         local hit=cast(breech,muzzle) or cast(muzzle,endPoint) or aimHit
         local z=hit and hit.Position or endPoint
         local shot=record(k,muzzle,z,hit)
-        if hit and hit.slot then b.hitAt=scene.now end
+        if hit then b.impactPoint=z b.impactAt=scene.now end
         trace(muzzle,z,k,function()
+            if hit and hit.slot then b.hitAt=scene.now end
+            if hit and k==2 then b.impactPoint=z b.impactAt=scene.now end
             apply(shot,uid)
             if k==2 and shot.s~="v" and shot.s~="p" then scene:blast(packHit(z,UP)) end
         end,nil,k==1 and b.held or nil)
@@ -7043,7 +7690,7 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
     function b:compact(items)
         local alpha="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
         local codes={bike="b",auto="a",gun="g",house="h",net="n",crate="c",scout="s",bird="f",deck="d",
-            battery="k",wall="w",sack="p",scope="r",lamp="l",tower="t",bridge="j",ramp="m",barricade="v"}
+            battery="k",block="u",slab="y",flats="e",wall="w",sack="p",scope="r",lamp="l",tower="t",bridge="j",ramp="m",barricade="v"}
         local out={}
         local function put(n,width)
             for i=0,width-1 do
@@ -7062,7 +7709,7 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
             if o.k=="auto" or o.k=="battery" then
                 for _,n in ipairs(o.d or {0,0,-1}) do put(math.floor(n*100+.5)+100,2) end
             end
-            if o.k=="house" or o.k=="net" or o.k=="wall" then
+            if o.k=="house" or o.k=="net" or o.k=="wall" or o.k=="flats" or o.k=="block" or o.k=="slab" then
                 local c=o.c or ""
                 put(#c,2)
                 for j=1,#c,3 do put(tonumber((c:sub(j,j+2).."00"):sub(1,3),16),2) end
@@ -7072,7 +7719,7 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
     end
 
     function b:state()
-        local k={life=self.life,w=self.w,dead=self.dead~=nil,seq=self.seq,v=73,build=74,skip=self.skip or nil}
+        local k={life=self.life,w=self.w,dead=self.dead~=nil,seq=self.seq,v=73,build=75,skip=self.skip or nil}
         if self.control and self.control.slot=="bird" then k.pilot=self.control.id end
         if self.dir and self.w>0 then k.aim=vector(self.dir) end
         if self.reload then k.reload=round(clamp((scene.now-self.reload)/self.duration,0,1)) end
@@ -7159,7 +7806,7 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
                     local fresh=not r
                     if fresh then
                         scene.buildCredit=false
-                        r=create(kind,frame,i,item.alt,p.player,k.v~=73) p.items[i]=r
+                        r=create(kind,frame,i,item.alt,p.player,k.v~=73,k.build~=75) p.items[i]=r
                     end
                     if r.hatch then r.lid=item.lid end
                     if r.rounds then r.ammo=clamp(item.ammo or r.ammo,0,#r.rounds) end
@@ -7171,7 +7818,7 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
                             r.cracked=true r.glass.Transparency=.88
                         end
                     elseif kind=="scout" then r.launched=item.air end
-                    if (kind=="sack" or kind=="bird" or kind=="scout") and not item.x then r.goal=frame end
+                    if (kind=="sack" or kind=="bird" or kind=="scout" or kind=="battery" or kind=="block" or kind=="slab" or kind=="crate" or kind=="scope" or kind=="lamp" or kind=="barricade" or kind=="tower" or kind=="gun" or kind=="auto" or kind=="deck") and not item.x then r.goal=frame end
                     if item.x then r.goal=nil end
                     if kind=="bike" and not r.broken then
                         local elapsed=scene.now-(r.sample or -1)
@@ -7180,7 +7827,7 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
                         r.velocity=r.period>0 and delta/elapsed or ZERO
                         r.sample=scene.now
                         r.goal,r.steer=frame,item.t or 0
-                        if i~=riding and (not r.parked or fresh or item.x) then bikePose(r,frame,r.steer) end
+                        if i~=riding and (not r.parked or fresh or item.x or (frame.Position-r.base.Position).Magnitude>.002) then bikePose(r,frame,r.steer) end
                         r.parked=i~=riding
                         if r.parked and r.engine then r.engine:Destroy() r.engine=nil end
                     elseif kind=="auto" and item.d then r.track=pos(item.d).Unit
@@ -7448,7 +8095,7 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
             {"canopy",tr("Сетка · навес","Overhead net"),function() self:place("canopy") end},
             {"cottage",tr("Дом · 1 этаж","Cottage"),function() self:place("cottage") end},
             {"sack",tr("Мешки · 1 м","Sandbags"),function() self:place("sack") end},
-            {"wall",tr("Кирпич","Brick wall"),function() self:place("wall") end},
+            {"block",tr("Блок дома","Wall block"),function() self:place("block") end},
             {"battery",tr("Катюша","Katyusha"),function() self:place("battery") end},
             {"scope",tr("Радар","Radar"),function() self:place("scope") end},
             {"scout",tr("Разведчик","Scout"),function() self:place("scout") end},
@@ -7462,8 +8109,8 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
             end},
             {"lamp",tr("Прожектор","Floodlight"),function() self:place("lamp") end},
             {"tower",tr("Вышка","Tower"),function() self:place("tower") end},
-            {"bridge",tr("Мост","Bridge"),function() self:place("bridge") end},
-            {"ramp",tr("Пандус","Ramp"),function() self:place("ramp") end},
+            {"flats",tr("Дом · 5 этажей","5-storey flats"),function() self:place("flats") end},
+            {"slab",tr("Перекрытие","Floor slab"),function() self:place("slab") end},
             {"barricade",tr("Отбойник","Barrier"),function() self:place("barricade") end},
             {"flags",tr("Символика","Markings"),function()
                 toggleMarks()
@@ -7476,7 +8123,7 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
                 self:clearItems()
             end}
         }
-        local heading=make("TextLabel",panel,{Text=tr("7.4    /    СНАРЯЖЕНИЕ И ОБЪЕКТЫ","7.4    /    EQUIPMENT AND PROPS"),Font=Enum.Font.GothamBold,
+        local heading=make("TextLabel",panel,{Text=tr("7.5    /    СНАРЯЖЕНИЕ И ОБЪЕКТЫ","7.5    /    EQUIPMENT AND PROPS"),Font=Enum.Font.GothamBold,
             TextColor3=mint,BackgroundTransparency=1,TextSize=12,Size=UDim2.new(1,0,0,24)})
         self.counters={}
         for i,v in ipairs(buttons) do
@@ -7624,6 +8271,16 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
                 mark(0,q*i*.042,len,.004)
             end
         end
+        self.confirmHit=make("Frame",h,{Name="Hit confirmation",BackgroundTransparency=1,AnchorPoint=Vector2.new(.5,.5),
+            Position=UDim2.fromScale(.5,.5),Size=UDim2.fromOffset(36,36),ZIndex=15,Visible=false})
+        for _,q in ipairs(sides) do for _,j in ipairs(sides) do
+            make("Frame",self.confirmHit,{AnchorPoint=Vector2.new(.5,.5),Size=UDim2.fromOffset(7,2),BorderSizePixel=0,
+                BackgroundColor3=ink,Position=UDim2.fromScale(.5+q*.27,.5+j*.27),Rotation=q*j*45,ZIndex=16})
+        end end
+        self.impactDot=make("Frame",h,{Name="Point of impact",BackgroundTransparency=1,AnchorPoint=Vector2.new(.5,.5),
+            Size=UDim2.fromOffset(8,8),Visible=false,ZIndex=13})
+        make("UICorner",self.impactDot,{CornerRadius=UDim.new(1,0)})
+        self.impactRing=make("UIStroke",self.impactDot,{Thickness=1.5,Color=ink})
         self.context=hudButton(h,"InteractItem","",0,0,224,function() self:key(Enum.KeyCode.E) end)
         self.context.AnchorPoint=Vector2.new(.5,1)
         self.context.Position=UDim2.new(.5,0,1,-73)
@@ -7664,6 +8321,14 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
         hold(shot,function(k) self.fire=k end)
         hold(slide,function(k) scene.slide=k end)
         hold(stunt,function(k) self.stunt=k end)
+        if input.InputChanged then
+            api:Connect(input.InputChanged,function(k,processed)
+                if not processed and k.UserInputType==Enum.UserInputType.MouseWheel and self.control
+                    and self.control.slot=="battery" and not self.driving and not remote.inMenu and not remote.unfocused then
+                    self.mapGoal=clamp(self.mapGoal*1.19^(-k.Position.Z),75,1200)
+                end
+            end)
+        end
         api:Connect(input.InputBegan,function(k,processed)
             if processed or input:GetFocusedTextBox() then return end
             if self.control and k.UserInputType==Enum.UserInputType.MouseButton1 then
@@ -7686,13 +8351,23 @@ local function battleMode(api,user,input,tr,scene,remote,slots,audio,avatar,grou
     local function hud(aiming,progress)
         if not b.cross then return end
         local w=b.w
-        b.cross.Visible=w>0 and not (w==1 and not b.viewport.Visible and (b.fire or b.aimKey or b.zoom))
+        b.cross.Visible=w>0
         local hit=b.hitAt and scene.now-b.hitAt<.17
+        b.confirmHit.Visible=w>0 and hit or false
+        b.impactDot.Visible=false
+        if w>0 and b.impactAt and scene.now-b.impactAt<.28 and b.camera and b.camera.WorldToViewportPoint then
+            local at,on=b.camera:WorldToViewportPoint(b.impactPoint)
+            local age=(scene.now-b.impactAt)/.28
+            b.impactDot.Visible=on
+            b.impactDot.Position=UDim2.fromOffset(at.X,at.Y)
+            b.impactDot.Size=UDim2.fromOffset(6+age*16,6+age*16)
+            b.impactRing.Transparency=age
+        end
         b.cross.BackgroundColor3=hit and amber or aiming and rgb(255,66,34) or ink
         b.cross.Size=UDim2.fromOffset(aiming and 4 or 2,aiming and 4 or 2)
         for i,tick in ipairs(b.ticks) do
             local delta=(i%2==0 and 1 or -1)*(10+b.kick*6)
-            tick.Visible=not aiming and not (w==1 and not b.viewport.Visible and (b.fire or b.aimKey or b.zoom))
+            tick.Visible=not aiming
             tick.BackgroundColor3=hit and amber or ink
             tick.Position=UDim2.new(.5,i<=2 and delta or 0,.5,i>2 and delta or 0)
         end
@@ -8098,9 +8773,10 @@ local function init(api)
             undress()
             release()
             if active then
-                local r=active
+                local r,m=active,motion
                 stopMotion()
                 parkModel(r)
+                if m and m.flight and m.air and m.root.Parent then scene:jump(m) end
             end
             if remote.flight and not remote.flight.shot then remote:command("abort") end
             buttons()
@@ -8347,11 +9023,12 @@ local function init(api)
         local orientation=A(0,m.yaw,0)
         local forward=orientation.LookVector
         local airborne=not alt or alt>.42 or up>0
-        local target=gas*(airborne and 91 or 26)
+        local target=gas*(airborne and 91 or 26)*(rig.power or 1)
         m.speed=damp(m.speed,(brake>0 or m.landing) and 0 or target,
             (brake>0 or m.landing) and 4.5 or (target>m.speed and 1.65 or 1.28),dt)
         if m.speed<.015 then m.speed=0 end
-        local vertical=up*30
+        local vertical=up*30*(rig.power or 1)
+        if airborne and (rig.port or rig.starboard) then vertical=vertical*.42-9 end
         if m.landing then vertical=m.speed>3 and 0 or -14 end
         -- Flare before touchdown, including when Ctrl remains held.
         if overLand and alt<10 then
@@ -8392,7 +9069,7 @@ local function init(api)
         end
         local liftFactor=alt and clamp(alt/3,0,1) or 1
         m.pitch=damp(m.pitch,clamp(m.lift*.017,-.25,.32)*liftFactor,6,dt)
-        m.roll=damp(m.roll,m.turn*.44*liftFactor,6,dt)
+        m.roll=damp(m.roll,(m.turn*.44+(rig.bankLoss or 0))*liftFactor,6,dt)
         rig.angle=(rig.angle+dt*(6.35+.19*m.speed+abs(m.lift)*.24))%(pi*2)
         rig.base=CF(pos-UP*foot)*orientation
         planePose(rig,rig.base,m.pitch,m.roll)
@@ -8767,6 +9444,7 @@ local function init(api)
         replacement.base,replacement.spin=old.base,old.spin
         replacement.id,replacement.serial=old.id,old.serial
         glassState(replacement,old.glass)
+        if kind==2 then airframe(replacement,old.wear) end
         if old==active then
             motion.last=nil
             active=replacement

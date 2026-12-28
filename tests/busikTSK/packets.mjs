@@ -15,8 +15,11 @@ for(const line of rows){
     const items=clean(m.state).kit.items;
     assert.equal(items.length,120);
     assert.deepEqual(items[0].f,[-123.25,4,99.304,0,-1.571,0]);
-    assert.equal(items[0].c,"abfe".repeat(148));
-    assert.equal(items[10].c,"1000".repeat(6)+"0c");
+    assert.equal(items[0].c,"abfe".repeat(295)+"abc");
+    assert.equal(items[9].c,"e7".repeat(528)+"0");
+    assert.equal(items[10].c,"4d");
+    assert.equal(items[15].c,"a1");
+    assert.equal(items[45].c,"ff".repeat(35)+"0");
     assert.equal(items[45].alt,true);
     assert.equal(items[118].ammo,7);
   }

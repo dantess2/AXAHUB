@@ -14,11 +14,14 @@ const pose = a => tuple(a,6,7);
 const hit = a => tuple(a,6,1.001) && Math.abs(Math.hypot(...a.slice(3))-1)<0.02;
 const dist = (a,b) => Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
 
-const limits={house:10,net:25,bike:10,auto:10,gun:10,crate:1,sack:25,wall:10,
+const limits={house:10,flats:2,block:120,slab:120,net:25,bike:10,auto:10,gun:10,crate:1,sack:25,wall:10,
   scout:2,scope:2,deck:1,bird:1,battery:2,barricade:10,lamp:6,bridge:6,ramp:6,tower:4};
 const legacy=["bike","gun","auto","house","net","crate"];
 const codes={b:"bike",a:"auto",g:"gun",h:"house",n:"net",c:"crate",s:"scout",f:"bird",d:"deck",
-  k:"battery",w:"wall",p:"sack",r:"scope",l:"lamp",t:"tower",j:"bridge",m:"ramp",v:"barricade"};
+  k:"battery",e:"flats",u:"block",y:"slab",w:"wall",p:"sack",r:"scope",l:"lamp",t:"tower",j:"bridge",m:"ramp",v:"barricade"};
+const added=["block","slab","flats"];
+const structures=["net","house",...added];
+const masks={house:1183,flats:1057,net:71,block:2,slab:2};
 function expand(data){
   if(typeof data!=="string"||!data.length||data.length>LIMIT)return null;
   let i=0;
@@ -43,9 +46,9 @@ function expand(data){
       if(k==="bike")o.t=(read(2)-70)/100;
       if(k==="battery"||k==="bird")o.ammo=read(1);
       if(k==="auto"||k==="battery")o.d=Array.from({length:3},()=>(read(2)-100)/100);
-      if(["house","net","wall"].includes(k)){
+      if(structures.includes(k)||k==="wall"){
         const len=read(2);
-        if(len>600)return null;
+        if(len>1183)return null;
         if(len){
           let c="";
           for(let j=0;j<len;j+=3)c+=read(2).toString(16).padStart(3,"0");
@@ -67,7 +70,7 @@ function cleanKit(k){
   if(modern){
     // Retain the 7.3 layout tag for mixed rooms (house masks use this tag).
     item.v=73;
-    if(k.build===74)item.build=74;
+    if(k.build===74||k.build===75)item.build=k.build;
     if(k.skip===true)item.skip=true;
     if(k.compact!==undefined){
       if(k.items!==undefined)return null;
@@ -102,31 +105,36 @@ function cleanKit(k){
     item.items=[];
     for(const o of k.items){
       if(!o||!int(o.i)||ids.has(o.i)||!pose(o.f)||typeof o.k!=="string"||!(modern?Object.hasOwn(limits,o.k):legacy.includes(o.k)))return null;
+      if(added.includes(o.k)&&item.build!==75)return null;
+      if(item.build===75&&["bridge","ramp","wall"].includes(o.k))return null;
       const key=modern && o.k==="net" && o.alt===true?"canopy":o.k;
       const n=(counts.get(key)||0)+1;
       if(n>(modern?limits[o.k]:10))return null;
       ids.set(o.i,o.k);counts.set(key,n);
+      if((counts.get("house")||0)+(counts.get("flats")||0)>10)return null;
       const q={i:o.i,k:o.k,f:o.f};
       if(o.alt===true){
         if(!["house","net"].includes(o.k))return null;
         q.alt=true;
       }
       if(o.c!==undefined){
-        if(!(modern?["house","net","wall"]:["house","net"]).includes(o.k)||typeof o.c!=="string"||
-           !/^[a-f0-9]{1,600}$/.test(o.c)||o.c.length>(modern?(o.k==="house"?600:32):200))return null;
+        const max=item.build===75 ? (o.alt&&o.k==="house"?395:masks[o.k]) :
+          modern ? (o.k==="house"?600:["net","wall"].includes(o.k)?32:0) :
+          ["net","house"].includes(o.k)?200:0;
+        if(!max||typeof o.c!=="string"||o.c.length>max||!/^[a-f0-9]+$/.test(o.c))return null;
         q.c=o.c;
       }
-      if(o.o===true&&o.k==="house")q.o=true;
-      if(o.x===true&&(modern?!["net","wall","house","deck"].includes(o.k):["bike","auto","gun","crate"].includes(o.k)))q.x=true;
+      if(o.o===true&&(o.k==="house"||o.k==="flats"))q.o=true;
+      if(o.x===true&&(modern?![...structures,"wall","deck"].includes(o.k):["bike","auto","gun","crate"].includes(o.k)))q.x=true;
       if(modern){
-        if(o.lid===true&&o.k==="house")q.lid=true;
+        if(o.lid===true&&(o.k==="house"||o.k==="flats"))q.lid=true;
         if(o.crack===true&&o.k==="bird")q.crack=true;
         if(o.air===true&&["scout","bird"].includes(o.k)&&!q.x)q.air=true;
         if(o.ammo!==undefined){
           // A pre-7.4 pilot may still report a second rack. Keep the
           // session alive, but never replicate more than seven cells.
           const bird=o.k==="bird";
-          if((!bird&&o.k!=="battery")||!int(o.ammo,0,bird?(item.build===74?7:14):16))return null;
+          if((!bird&&o.k!=="battery")||!int(o.ammo,0,bird?(item.build>=74?7:14):16))return null;
           q.ammo=bird?Math.min(o.ammo,7):o.ammo;
         }
       }
@@ -188,7 +196,7 @@ function cleanKit(k){
       const impact={n:s.n,k:s.k,z:s.z};
       if(s.k===4&&s.light===true)impact.light=true;
       if(s.s!==undefined){
-        if(!["house","net"].includes(s.s)||!uid(s.u)||!int(s.j))return null;
+        if(!structures.includes(s.s)||!uid(s.u)||!int(s.j))return null;
         Object.assign(impact,{s:s.s,u:s.u,j:s.j});
       }
       seen.add(s.n);
@@ -213,6 +221,10 @@ export function clean(x) {
     if (!r) { if(active)return null; continue }
     if (!int(r.i)||!pose(r.f)||!tuple(r.t,3,7)||r.t.some(n=>Math.abs(n)>7)) return null;
     const o=s[k]={i:r.i,f:r.f,t:r.t};
+    if(r.wear!==undefined){
+      if(k!=="p"||!int(r.wear,0,4095))return null;
+      o.wear=r.wear;
+    }
     if (r.glass!==undefined){
       if(k!=="v"||!int(r.glass,0,7))return null;
       o.glass=r.glass;
@@ -293,7 +305,7 @@ function send(ws,data){try{ws.send(data)}catch{close(ws,4004)}}
 
 // Only accumulate damage on the same physical structure. A replacement has a new ID.
 function keepDamage(before,kit){
-  if(!before?.items || !kit?.items || before.v!==kit.v)return;
+  if(!before?.items || !kit?.items || before.v!==kit.v||before.build!==kit.build)return;
   const items=new Map(before.items.map(o=>[o.i,o]));
   for(const o of kit.items){
     const was=items.get(o.i);
@@ -311,7 +323,7 @@ function bufferRockets(old,k,now){
   const same=old?.state.kit?.life===k.life;
   const recent=same ? (old.rockets||[]).filter(r=>now-r.at<4500) : [];
   for(const shot of k.shots||[]){
-    if(shot.k===2 && (shot.s==="house" || shot.s==="net" || !shot.s)
+    if(shot.k===2 && (structures.includes(shot.s) || !shot.s)
       && (!same || shot.n>old.state.kit.seq))recent.push({shot,at:now});
   }
   return recent.slice(-4);
@@ -323,15 +335,16 @@ function ownDamage(row){
   const damaged=s.fleet?.filter(r=>r.h);
   if(damaged?.length)row.state.fleet=damaged;
 }
-// Do not let older clients interpret new prop types as nets or read
-// a four-way subdivision mask using the old house indices.
+// Old replicas do not know the new item types or tile order. Preserve
+// ordinary equipment; never overlay a new damage map on the old geometry.
 function compatible(snap,receiver){
-  if(receiver?.v===73)return snap;
+  if(receiver?.build===75)return snap;
+  const modern=receiver?.v===73;
   for(const row of snap.peers){
     const kit=row.state?.kit;
-    if(kit?.v!==73||!kit.items)continue;
-    const items=kit.items.filter(o=>legacy.includes(o.k)).map(o=>{
-      if(o.k!=="house"||!o.c)return o;
+    if(kit?.v!==73||!kit.items||(modern&&kit.build!==75))continue;
+    const items=kit.items.filter(o=>modern?!added.includes(o.k):legacy.includes(o.k)).map(o=>{
+      if(!o.c||!(o.k==="house"||(o.k==="net"&&kit.build===75)))return o;
       const {c,...base}=o;
       return base;
     });
@@ -456,7 +469,7 @@ export class Garage extends DurableObject {
     // Ask for a full retry after eviction or a missing hibernation attachment.
     if(m.sync && m.reuse===true){
       if(!int(m.cache)||old?.cache!==m.cache||!old.state.kit?.items||!state.kit||
-          state.kit.items||state.kit.mount||state.kit.riding){
+          state.kit.build!==old.state.kit.build||state.kit.items||state.kit.mount||state.kit.riding){
         if(ws)send(ws,JSON.stringify({v:4,full:false,refresh:true,peers:[]}));
         return 428;
       }
@@ -493,7 +506,7 @@ export class Garage extends DurableObject {
       const prior=old?.state;
       const prev=prior?.kit,k=state.kit;
       const stable=old?.rev?.includes(".") && !prior.partial && !prev?.partial &&
-        prev?.v===k?.v && prev?.riding===k?.riding && prev?.mount===k?.mount &&
+        prev?.v===k?.v && prev?.build===k?.build && prev?.riding===k?.riding && prev?.mount===k?.mount &&
         (prev?.items===k?.items || JSON.stringify(prev?.items)===JSON.stringify(k?.items)) &&
         JSON.stringify(prior.fleet)===JSON.stringify(state.fleet);
       const layout=stable?old.rev.split(".")[0]:crypto.randomUUID();
@@ -528,7 +541,7 @@ export class Garage extends DurableObject {
     }
     // A socket is ordered, but a newly joined receiver may not yet have seen
     // this sender. Only compress after the receiver has acknowledged the base.
-    let full,older,patch,unchanged;
+    let full,older,previous,patch,unchanged;
     for(const p of this.peers.values()){
       if(!p.ws)continue;
       if(p===row){
@@ -555,13 +568,15 @@ export class Garage extends DurableObject {
       }else{
         if(p.state.kit?.v!==73 && state.kit?.v===73)
           send(p.ws,older??=JSON.stringify(compatible(this.snapshot(now,changed,false))));
+        else if(p.state.kit?.build!==75 && state.kit?.build===75)
+          send(p.ws,previous??=JSON.stringify(compatible(this.snapshot(now,changed,false),p.state.kit)));
         else send(p.ws,full??=JSON.stringify(this.snapshot(now,changed,false)));
       }
     }
     return 200;
   }
   async fetch(req){
-    if(new URL(req.url).pathname==="/health")return json({protocol:4,room:"ready",limit:CAP,equipment:7,sync:71,build:74});
+    if(new URL(req.url).pathname==="/health")return json({protocol:4,room:"ready",limit:CAP,equipment:7,sync:71,build:75});
     if(req.headers.get("Upgrade")?.toLowerCase()==="websocket"){
       this.sweep(Date.now());
       if(this.host.getWebSockets().length>=CAP+4)return fail("busy",429);

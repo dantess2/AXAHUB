@@ -177,6 +177,8 @@ function http:JSONEncode(t)local k=tostring(t)data[k]=t return k end
 game={RunService=run,Players=players,UserInputService=input,HttpService=http,PlaceId=123,JobId=string.rep("a",36)}
 function game:GetService(k)return self[k]end
 function players:GetPlayerByUserId(id)return self[id]end
+function players:GetPlayers()return self:GetChildren()end
+input.InputChanged=signal()
 local function player(id)
  local p=obj("Player","User",players)
  p.UserId=id players[id]=p
@@ -288,10 +290,21 @@ if arg[4]=="field" then
     source=source:gsub("return {Init=init}","return {structure=structure,collapse=collapse}")
     local lib=assert(load(source,"geometry","t",env))()
     local scene={battle={fx={},fall=function()end,settle=function()end,shatter=function()end}}
-    for _,k in ipairs({"house","cottage","wall"}) do
-        local h=lib.structure(k=="cottage" and "house" or k,cf(),1,k=="cottage")
+    for _,k in ipairs({"house","cottage","flats","block","slab","net","canopy"}) do
+        local h=lib.structure(k=="cottage" and "house" or k=="canopy" and "net" or k,cf(),1,k=="cottage" or k=="canopy")
+        print("Structure",k,#h.parts)
         lib.collapse(h,string.rep("0",#h.parts),scene)
-        assert(not next(h.lost),"unattached part in "..k)
+        if h.door then
+            local removed={}
+            for i,part in ipairs(h.parts) do
+                removed[i]=(part.Name=="Brick" or part.Name=="Post" or part.Name=="Gable") and "1" or "0"
+            end
+            lib.collapse(h,table.concat(removed),scene)
+            for i,part in ipairs(h.parts) do
+                if part.Name=="Roof" or part.Name=="Slab" then assert(h.lost[i],k.." hanging deck") end
+                if part.Name=="Floor" then assert(not h.lost[i],"unrelated floor loss") end
+            end
+        end
         local cuts={}
         for i,box in ipairs(h.boxes) do cuts[i]=box[1].Y-box[2].Y<.3 and "1" or "0" end
         lib.collapse(h,table.concat(cuts),scene)
@@ -306,15 +319,16 @@ if arg[4]=="field" then
             items[#items+1]={i=#items+1,k=k,c=c,alt=alt,f={-123.25,4,99.304,0,-1.571,0}}
         end
     end
-    fill("house",10,("abfe"):rep(148))
-    fill("wall",10,("1000"):rep(6).."0c")
-    fill("net",25,"f0") fill("net",25,"ff",true)
+    fill("house",8,("abfe"):rep(295).."abc")
+    fill("flats",2,("e7"):rep(528).."0")
+    fill("block",5,"4d") fill("slab",5,"a1")
+    fill("net",25,("f0"):rep(35)) fill("net",25,("ff"):rep(35).."0",true)
     fill("sack",25) fill("auto",10) fill("bike",10)
     fill("scout",2) fill("crate",1) fill("bird",1) fill("deck",1)
     items[119].ammo=7
     local encoded=b:compact(items)
-    assert(#items==120 and #encoded<10000)
-    if capture then capture:write(json({seq=0,state={a=0,z=1,kit={v=73,build=74,w=0,life=8,seq=0,compact=encoded}}}),"\n") end
+    assert(#items==120 and #encoded<16000)
+    if capture then capture:write(json({seq=0,state={a=0,z=1,kit={v=73,build=75,w=0,life=8,seq=0,compact=encoded}}}),"\n") end
 end
 
 local addon=assert(loadfile("AXAHUB_TCK.lua","t",env))()
@@ -382,6 +396,7 @@ if pairId then
             input.InputBegan:fire(click,false)
             input.InputEnded:fire(click)
         end,
+        throttle=function(on)keys[Enum.KeyCode.W]=on end,
         lift=function(on)keys[Enum.KeyCode.Space]=on end,
         land=function(on)keys[Enum.KeyCode.LeftControl]=on end,
         fire=function(on)
@@ -434,7 +449,7 @@ if arg[4]=="field" then
     end
     local otherRoot=other.Character:FindFirstChild("HumanoidRootPart")
     otherRoot.CFrame=cf(0,3,-80)
-    for _,k in ipairs({"bridge","ramp","tower","barricade","lamp"}) do
+    for _,k in ipairs({"flats","slab","tower","barricade","lamp"}) do
         place(k,0,-12) assert(item(k),k) reset()
     end
     cam.CFrame=cf(0,4,8)
@@ -446,6 +461,7 @@ if arg[4]=="field" then
     cam.Focus=cam.CFrame*cf(0,0,-.5)
     hold(1)
     local nozzle=rifle:FindFirstChild("Receiver").WorldPivot*v(0,.015,-1.687)
+    assert(named("Bullet") and named("Glow") and named("Point of impact"))
     step(14)
     local start=own.kit.shots[#own.kit.shots].a
     assert((nozzle-v(start[1],start[2],start[3])).Magnitude<.015)
@@ -492,13 +508,33 @@ if arg[4]=="field" then
     assert(item("net",2) and item("net",2).f[5]==item("net").f[5])
     local actor=link()
     hit(item("net"),4,{0,4,-10},{0,4,-10}) step(12)
-    assert(item("net").c and item("net",2).c and named("Torn mesh"))
+    assert(item("net").c and item("net",2).c and named("Torn mesh") and named("Loose wire"))
+    assert(item("net").c:find("0") and item("net",2).c:find("0"),"small contact erased the entire mesh")
     reset()
-    place("wall",0,-9)
-    link() hit(item("wall"),1,{0,2,-9.5})
+    for _,k in ipairs({"wall","bridge","ramp"}) do assert(not ui.kit_panel:FindFirstChild(k)) end
+    place("block",0,-9)
+    local brick=named("Brick")
+    local originalRay=workspace.Raycast
+    local face=v(0,0,-1)
+    function workspace:Raycast(p,d,params)
+        if d.Magnitude>100 and d.Z< -1 then
+            return {Position=v(.2,1,-9.59),Normal=face,Instance=brick}
+        end
+        return originalRay(self,p,d,params)
+    end
+    place("block",0,-9)
+    assert(math.abs(item("block",2).f[3]+10.18)<.01,"second layer did not snap")
+    face=v(0,1,0)
+    place("block",0,-9)
+    assert(item("block",3).f[2]==3,"vertical stack")
+    workspace.Raycast=originalRay
+    link() hit(item("block"),1,{.3,2,-8.41})
     step(14)
-    local cut=item("wall").c
-    assert(cut and cut:find("0") and cut:find("[1-9a-f]"))
+    local cut=item("block").c
+    assert(cut and cut~="ff" and cut~="00" and not item("block",2).c,"punched through both layers")
+    hit(item("block"),2,{0,1,-9})
+    step(48)
+    assert(item("block",3).f[2]==0 or item("block",3).c=="ff","unsupported block stayed in the air")
     reset()
     placeHouse() step(12)
     local hatch=named("Hatch")
@@ -529,6 +565,15 @@ if arg[4]=="field" then
     api.key("R") step(14)
     assert(item("battery").ammo==15 and own.kit.shots[1].arc>0)
     step(22) assert(item("battery").ammo==15)
+    assert(named("Tread") and named("Wiper") and named("Mirror"))
+    api.key("Z") step(14) assert(cam.CFrame.Position.Y>400)
+    input.InputChanged:fire({UserInputType=Enum.UserInputType.MouseWheel,Position=v(0,0,-2)},false)
+    step(14) assert(cam.CFrame.Position.Y>550)
+    api.key("C") keys[Enum.KeyCode.W]=true keys[Enum.KeyCode.A]=true step(32)
+    assert(item("battery").f[3]<-8 and math.abs(item("battery").f[5])>.01)
+    assert(cam.CFrame.Position.Y<30 and root.Position.Z< -8)
+    api.key("R") step(12) assert(item("battery").ammo==15)
+    keys={} api.key("C") step(16) assert(cam.CFrame.Position.Y>550)
     api.key("X") assert(not root.Anchored)
     reset()
     place("scout",0,-4) place("scout",4,-4) place("scout",-4,-4)
@@ -550,9 +595,15 @@ if arg[4]=="field" then
     assert(named("click").IsPlaying and named("relay").IsPlaying)
     step(7)
     assert(named("White hot") and cam.FieldOfView<50)
+    assert(named("Scout rotor") and named("Heat sink") and named("Downlink") and named("Scout signal"))
+    assert(named("White hot").TintColor.X<90 and named("IR silhouettes") and named("White hot body"))
+    otherRoot.CFrame=cf(1,3,-80) step(6)
+    assert(named("Heat trail"))
+    otherRoot.CFrame=cf(0,3,-80) step(6)
     api.key("M") step(12)
     assert(named("Contact") and named("chime").IsPlaying)
     api.key("X") step(12)
+    assert(not named("IR silhouettes") and not named("Heat trail") and not named("Scout signal") and not named("Downlink"))
     assert(motor.IsPlaying and not named("wind").IsPlaying)
     api.key("B") step(4) api.key("X") step(6)
     assert(named("Scout rotors")==motor)
@@ -573,6 +624,35 @@ if arg[4]=="field" then
     assert(not named("Contact") and item("scout",2).x)
     workspace.Raycast=cast
     reset()
+    -- A Roblox player without a room entry is still visible to a local scout.
+    local visitor,point=player(27)
+    point.CFrame=cf(0,3,-70)
+    otherRoot.CFrame=cf(50,3,-75)
+    place("scout",0,-4) api.key("B") step(8) api.key("M") step(8)
+    assert(named("Contact") and named("Contact").Adornee==point)
+    visitor.Parent=nil step(10)
+    assert(not named("Contact"))
+    api.key("X")
+    reset()
+    otherRoot.CFrame=cf(0,3,-80)
+    selectKind(2) action() step(12)
+    root.CFrame=cf(0,35,0) step(12)
+    link()
+    local plane={i=own.p.i,k="p"}
+    local function strike(x,kind)
+        local f=own.p.f
+        hit(plane,kind,{f[1]+x,f[2]+1.6,f[3]})
+    end
+    strike(-3,3) strike(-3,3) step(12)
+    assert(own.p.wear==8 and not own.p.h and named("Wing debris"),"left wing failure")
+    strike(0,3) step(12)
+    assert(own.p.wear==1032 and not own.p.h)
+    strike(3,3) strike(3,3) step(16)
+    assert(own.p.h and own.a==0 and named("TCK_BiplaneWreck"))
+    root.CFrame=cf(0,3,0) step(65)
+    assert(named("Biplane").WorldPivot.Position.Y<2,"wreck suspended")
+    ui.garage_clear.cb() step(12)
+    reset()
     place("scope",0,-5)
     api.key("E") step(12)
     assert(named("PPI").Visible)
@@ -590,7 +670,7 @@ if arg[4]=="field" then
     api.key("E") reset()
     place("bird",0,-5) assert(not item("bird"))
     place("deck",0,-5) place("bird",0,-5)
-    assert(item("bird").ammo==7 and item("deck") and own.kit.build==74)
+    assert(item("bird").ammo==7 and item("deck") and own.kit.build==75)
     local craft=named("TCK_bird")
     local function caps()
         local full,total=0,0
@@ -908,7 +988,7 @@ print("Park, sit, steer, ride, wheelie, drive-by, remount and hold-to-fire turre
 root.CFrame=cf(0,3,0)
 placeHouse()step(17)
 local house=workspace:FindFirstChild("TCK_Blockhouse")
-assert(item("house") and #house:GetChildren()==2368 and house:FindFirstChild("Hatch") and house:FindFirstChild("Roof ladder"))
+assert(item("house") and #house:GetChildren()==4732 and house:FindFirstChild("Hatch") and house:FindFirstChild("Roof ladder"))
 assert(house:FindFirstChild("Floor") and house:FindFirstChild("Partition") and house:FindFirstChild("Step"))
 local door=house:FindFirstChild("Door")
 local closed=door.CFrame
@@ -1074,7 +1154,7 @@ do
     root.CFrame=cf(35,3,0)
     sendShot(3,4,"house")
     local light=item("house").c
-    assert(light and #light==592)
+    assert(light and #light==1183)
     sendShot(4,4,"house",true)
     assert(item("house").c~=light)
     peerState.kit.items=nil peerState.kit.partial=true step(15)
