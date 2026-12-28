@@ -636,11 +636,11 @@ h1{font-size:clamp(23px,6vw,36px);line-height:1.16}p{color:#bccbd8}
 ol{list-style:none;padding:0;margin:32px 0}li{display:flex;justify-content:space-between;gap:14px;padding:14px 0;border-bottom:1px solid #344450}
 b{color:#67ebc8}button{background:#67ebc8;color:#101820;border:0;border-radius:10px;padding:14px 19px;font:inherit;font-weight:650;cursor:pointer}
 button:disabled{opacity:.55} #status{min-height:3em}</style>
-<main><small>AXAHUB / GARAGE 7.4</small><h1>Проверка синхронизации</h1>
+<main><small>AXAHUB / GARAGE 7.5</small><h1>Проверка синхронизации</h1>
 <p>Два тестовых игрока подключатся в отдельную комнату Cloudflare. Проверка не затрагивает игровые серверы Roblox.</p>
 <ol><li>Первое подключение<b>—</b></li><li>Бусик у второго игрока<b>—</b></li>
 <li>Общий урон от FPV<b>—</b></li><li>Второе попадание в бусик<b>—</b></li>
-<li>Экипировка, стрельба и постройки<b>—</b></li><li>Обломки при позднем входе по HTTP<b>—</b></li><li>60 объектов и дверь дома<b>—</b></li><li>Передача 60 объектов из HTTP в WebSocket<b>—</b></li><li>Обмен без повтора построек<b>—</b></li><li>Отдельная комната для старых версий<b>—</b></li><li>Движение без повторной загрузки объектов<b>—</b></li><li>Сохранение попадания после паузы<b>—</b></li><li>Сохранение разрушенных секций<b>—</b></li><li>Сетки, люк, разведчики и Little Bird<b>—</b></li><li>Выход из комнаты<b>—</b></li></ol>
+<li>Экипировка, стрельба и постройки<b>—</b></li><li>Обломки при позднем входе по HTTP<b>—</b></li><li>60 объектов и дверь дома<b>—</b></li><li>Передача 60 объектов из HTTP в WebSocket<b>—</b></li><li>Обмен без повтора построек<b>—</b></li><li>Отдельная комната для старых версий<b>—</b></li><li>Движение без повторной загрузки объектов<b>—</b></li><li>Сохранение попадания после паузы<b>—</b></li><li>Сохранение разрушенных секций<b>—</b></li><li>Сетки, люк, разведчики и Little Bird<b>—</b></li><li>Пятиэтажка, два слоя блоков, сетка и самолёт<b>—</b></li><li>Выход из комнаты<b>—</b></li></ol>
 <button>Запустить проверку</button><p id="status" role="status"></p></main>
 <script>
 const button=document.querySelector("button"), marks=document.querySelectorAll("b"), statusLine=document.getElementById("status");
@@ -745,9 +745,25 @@ button.onclick=async()=>{
     const received=modern.peers.find(r=>r.uid==="2")?.state.kit;
     if(received?.items?.length!==55||received.build!==74||received.items[53].ammo!==6||!received.items[50].lid||
       !received.items[52].air||received.pilot!==54)throw Error("Обмен 7.4");
-    ok(13);await post(msg(3,8));b.close();
-    await wait(()=>!a.rows[2] && !a.rows[3]);ok(14);
-    statusLine.textContent="Все 15 проверок прошли. Соединения WebSocket и HTTP работают в этом браузере.";
+    ok(13);await pause(180);
+    const dense={v:73,build:75,life:55,w:0,seq:4,items:[
+      {k:"house",i:56,c:"c".repeat(1183),f:frame},
+      {k:"flats",i:57,c:"1".repeat(1057),lid:true,f:[25,1,3,0,0,0]},
+      {k:"block",i:58,c:"0a",f:[50,1,3,0,0,0]},
+      {k:"block",i:59,f:[50,1,4.18,0,0,0]},
+      {k:"slab",i:60,f:[50,4,3,0,0,0]},
+      {k:"net",i:61,alt:true,c:"8".repeat(71),f:[70,1,3,0,0,0]}]};
+    b.send(msg(2,11,{a:0,z:1,kit:dense,p:{i:201,f:frame,t:[0,0,0],wear:1032}}));
+    await wait(()=>a.rows[2]?.kit?.build===75);
+    if(a.rows[2].kit.items.some(o=>o.c||["block","flats","slab"].includes(o.k)))throw Error("Старая геометрия");
+    const updated=await post(msg(3,8,{a:0,z:1,kit:{v:73,build:75,life:56,w:0,seq:0}}));
+    const replica=updated.peers.find(r=>r.uid==="2")?.state;
+    const blocks=replica?.kit?.items;
+    if(replica?.p?.wear!==1032||blocks?.length!==6||!blocks[1].lid||
+      !dense.items.every((o,i)=>o.k===blocks[i].k&&o.c===blocks[i].c&&o.f[2]===blocks[i].f[2]))throw Error("Обмен 7.5");
+    ok(14);await post(msg(3,9));b.close();
+    await wait(()=>!a.rows[2] && !a.rows[3]);ok(15);
+    statusLine.textContent="Все 16 проверок прошли. Соединения WebSocket и HTTP работают в этом браузере.";
   }catch(e){statusLine.textContent="Проверка не завершена. "+e.message}
   finally{for(const s of sockets)s.close();button.disabled=false}
 };
